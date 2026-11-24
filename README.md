@@ -27,7 +27,7 @@ On a real PS Vita (November 2026, extended memory budget, `libshacccg.suprx` ins
 - The Vita button layout below
 - Saving and loading a game
 - Renders at the Vita's native 960x544 in widescreen, with the frame rate capped at 30 fps
-- A "Textures" option (Performance / Balanced / High) and the Options pages switchable with L / R
+- A "Textures" option (Low / Medium / High) and the Options pages switchable with L / R
 
 ## Known issues
 
@@ -101,8 +101,8 @@ menus (the CJK menus keep the original label).
 
 | Setting | Meaning |
 |---|---|
-| Performance | Smallest storage: large A8R8G8B8 textures stored as RGBA4444 (visible colour speckle). |
-| **Balanced** (default) | RGB565 only for fully opaque textures, RGBA8 otherwise. |
+| Low | Smallest storage: large A8R8G8B8 textures stored as RGBA4444 (visible colour speckle). |
+| **Medium** (default) | RGB565 only for fully opaque textures, RGBA8 otherwise. |
 | High | RGBA8 everywhere. |
 
 The choice is applied when you confirm and is saved as `textures=0|1|2` in
@@ -158,7 +158,7 @@ are what the code does with the variable unset.
 | `SH3_NATVERIFY=1` | Runs the recompiled originals of the native math functions too and logs any mismatch (`[nat]`). |
 | `SH3_TEXSUB=0` | Goes back to a full `glTexImage2D` for every texture upload. Default for SH3: in-place `glTexSubImage2D` when storage of the same size and format exists. |
 | `SH3_CUBE=0` | Binds the spotlight cube-map stage as NULL, as before 2026-11-13: the warm cone of light on walls and characters disappears. Default: cube maps bound. |
-| `SH3_TEXQ=0\|1\|2` | Forces the texture quality (Performance / Balanced / High) over `sh3port.ini`. |
+| `SH3_TEXQ=0\|1\|2` | Forces the texture quality (Low / Medium / High) over `sh3port.ini`. |
 | `SH3_TEXFREE=1` | Opt-in: frees guest-side texture copies after upload (PC: used guest memory 67.0 → 46.0 MB in the first room). Off by default; effect on a Vita not measured. |
 
 PC-only: `SH3_GAME_DIR` (game folder), `SH3_SAVE_DIR` (write overlay so the game

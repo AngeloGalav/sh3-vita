@@ -26,7 +26,7 @@ void texq_set(int q);
 #define ROW_CHANGED 0xbcc1dcu   // bit per row: pending != applied
 #define MSG_BANK    0xb577f0u
 
-static const char *const VALUES[3] = {"\\hPerformance", "\\hBalanced", "\\hHigh"};
+static const char *const VALUES[3] = {"\\hLow", "\\hMedium", "\\hHigh"};
 static uint32_t g_vals[3];
 static int g_pending = -1;
 static uint32_t g_last_ms;

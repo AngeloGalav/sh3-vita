@@ -400,8 +400,8 @@ Texture *tex_create(uint32_t w, uint32_t h, uint32_t levels, uint32_t usage, uin
 }
 
 // Texture quality, a player option (SH3: "Textures" line in the Options menu, see texq_menu.c).
-// 0 = performance: the historical Vita storage (565 opaque, 4444 for alpha formats above 256 px);
-// 1 = balanced: 565 only for textures whose texels are all opaque, RGBA8 for the rest up to 512 px;
+// 0 = low: the historical Vita storage (565 opaque, 4444 for alpha formats above 256 px);
+// 1 = medium: 565 only for textures whose texels are all opaque, RGBA8 for the rest up to 512 px;
 // 2 = high: RGBA8 everywhere, no 16-bit reduction. Only the Vita path (and SH4_PC_VITA_TEX) has 16-bit
 // storage; the PC build always stores RGBA8. A change re-uploads every texture whose guest copy is still
 // there (textures released by SH3_TEXFREE keep their format until the game reloads them).
@@ -434,7 +434,7 @@ void texq_set(int q) {
     if (q < 0 || q > 2 || q == texq_get()) return;
     __atomic_store_n(&g_texq, q, __ATOMIC_RELAXED);
     __atomic_add_fetch(&g_texq_gen, 1, __ATOMIC_RELEASE);
-    rt_log("[texq] texture quality -> %d (%s)\n", q, q == 0 ? "performance" : q == 1 ? "balanced" : "high");
+    rt_log("[texq] texture quality -> %d (%s)\n", q, q == 0 ? "low" : q == 1 ? "medium" : "high");
 }
 
 GLuint tex_gl(Texture *t) {
@@ -678,8 +678,8 @@ void tex_upload(Texture *t, int l) {
     }
 #if defined(__vita__) || defined(SH4_PC_VITA_TEX)
     int alpha = fmt_is_dxt(t->fmt) ? t->fmt != FMT_DXT1 : t->fmt == FMT_A8R8G8B8 || t->fmt == FMT_A1R5G5B5 || t->fmt == FMT_A4R4G4B4 || t->fmt == FMT_A8 || t->fmt == FMT_A8L8;
-    // alpha format but opaque: 565 keeps more colour. Balanced/high also test uncompressed formats (SH3's
-    // rooms are 512x512 A8R8G8B8, which the performance level stores as 4444).
+    // alpha format but opaque: 565 keeps more colour. Medium/high also test uncompressed formats (SH3's
+    // rooms are 512x512 A8R8G8B8, which the low level stores as 4444).
     // a texture rewritten every frame keeps the format it was given (no per-frame alpha scan, and its storage
     // stays valid for glTexSubImage2D); a quality change resets tfmt and decides again
     int decide = !t->tfmt || (gl_l == 0 && (t->ups <= 4 || !tex_sub_on()));
