@@ -161,3 +161,49 @@ void nat_d3dx_vec3norm(CPU *c) {
     c->eax = out;
     c->esp += 12;   // stdcall ret 0x8
 }
+
+// ---- D3DX CPU-dispatch stubs (29 of them, e.g. 0x62a867): `push 1; call 0x63b6aa; jmp [table]` ----
+// 0x63b6aa(1) fills the dispatch table on the first call; afterwards ([0x72601c] != 0xffff) it only returns
+// eax = [0x72601c] (stdcall, ret 4) after pushing ebp/ecx/esi/edi. Every D3DX math call paid for these two
+// recompiled calls before reaching the (native) routine: ~5 % of the game thread in the 2026-11-17 profile.
+// The native does the same thing: the original call while not initialised, otherwise the same stack words
+// below esp and the same eax, then the same tail jump through the table.
+void F_0063b6aa(CPU *c);
+static void disp_stub(CPU *c, uint32_t ret, uint32_t tbl) {
+    uint8_t *const mb = g_mem; (void)mb;
+    uint32_t e = c->esp;
+    W32(e - 4, 1); W32(e - 8, ret);
+    if (R32(0x72601cu) == 0xffffu) { c->esp = e - 8; F_0063b6aa(c); }
+    else { W32(e - 12, c->ebp); W32(e - 16, c->ecx); W32(e - 20, c->esi); W32(e - 24, c->edi); c->eax = R32(0x72601cu); }
+    rt_call(c, R32(tbl));
+}
+#define DISP(th, tbl) void nat_disp_##th(CPU *c) { disp_stub(c, 0x##th##u + 7u, tbl); }
+DISP(62a5aa, 0x7257d8u)
+DISP(62a867, 0x7257dcu)
+DISP(62add3, 0x7257e0u)
+DISP(62af8f, 0x7257e4u)
+DISP(62b258, 0x7257e8u)
+DISP(62a5d0, 0x7257ecu)
+DISP(62a890, 0x7257f0u)
+DISP(62a5e3, 0x7257f4u)
+DISP(62aa86, 0x7257f8u)
+DISP(62a5bd, 0x7257fcu)
+DISP(62a87a, 0x725800u)
+DISP(62ae85, 0x725804u)
+DISP(62d1d4, 0x725808u)
+DISP(62d21f, 0x72580cu)
+DISP(62a983, 0x725818u)
+DISP(62b4a1, 0x725820u)
+DISP(62ca82, 0x725824u)
+DISP(62cb2b, 0x725828u)
+DISP(62d068, 0x72582cu)
+DISP(62d11f, 0x725830u)
+DISP(62c6fc, 0x725834u)
+DISP(62c7ac, 0x725838u)
+DISP(62c6d6, 0x725844u)
+DISP(62c6e9, 0x725848u)
+DISP(62d2d4, 0x725860u)
+DISP(62b1d8, 0x72586cu)
+DISP(62bdc2, 0x725870u)
+DISP(62cbf7, 0x725888u)
+DISP(62a382, 0x725890u)

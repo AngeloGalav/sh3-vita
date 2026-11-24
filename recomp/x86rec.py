@@ -327,6 +327,35 @@ if TARGET != "sh4":
 if TARGET == "sh3":
     # CRT routines whose internal jump tables live in .text (not recognised as switches) are replaced by host natives.
     OVERRIDES = {
+        0x62a5aa: "nat_disp_62a5aa",   # D3DX CPU-dispatch stubs (src/host/sh3_natives.c)
+        0x62a867: "nat_disp_62a867",
+        0x62add3: "nat_disp_62add3",
+        0x62af8f: "nat_disp_62af8f",
+        0x62b258: "nat_disp_62b258",
+        0x62a5d0: "nat_disp_62a5d0",
+        0x62a890: "nat_disp_62a890",
+        0x62a5e3: "nat_disp_62a5e3",
+        0x62aa86: "nat_disp_62aa86",
+        0x62a5bd: "nat_disp_62a5bd",
+        0x62a87a: "nat_disp_62a87a",
+        0x62ae85: "nat_disp_62ae85",
+        0x62d1d4: "nat_disp_62d1d4",
+        0x62d21f: "nat_disp_62d21f",
+        0x62a983: "nat_disp_62a983",
+        0x62b4a1: "nat_disp_62b4a1",
+        0x62ca82: "nat_disp_62ca82",
+        0x62cb2b: "nat_disp_62cb2b",
+        0x62d068: "nat_disp_62d068",
+        0x62d11f: "nat_disp_62d11f",
+        0x62c6fc: "nat_disp_62c6fc",
+        0x62c7ac: "nat_disp_62c7ac",
+        0x62c6d6: "nat_disp_62c6d6",
+        0x62c6e9: "nat_disp_62c6e9",
+        0x62d2d4: "nat_disp_62d2d4",
+        0x62b1d8: "nat_disp_62b1d8",
+        0x62bdc2: "nat_disp_62bdc2",
+        0x62cbf7: "nat_disp_62cbf7",
+        0x62a382: "nat_disp_62a382",
         0x66f9c0: "nat_crt_memcpy",   # _memcpy/_memmove (cdecl dst, src, n) -> returns dst
         0x6635da: "nat_crt_cifmod",   # _CIfmod: x87 ST(1)=x, ST(0)=y -> ST(0)=fmod(x,y) (CRT __cintrindisp2 uses fxam/xlat + .text jump table)
         0x5e62a0: "nat_cfg_texq",     # Options > Configuration "Screen Mode" row -> "Textures" (texture quality), src/host/sh3_texq_menu.c
