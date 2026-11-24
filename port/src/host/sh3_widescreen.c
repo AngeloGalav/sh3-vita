@@ -105,6 +105,40 @@ static const uint32_t full_width_calls[] = {
     0x47A684, 0x47A6D8, 0x47A726, 0x47A771, 0x47A7B9, 0x49FAF0, 0x5F6D27, 0x5F80F4,
 };
 
+// The map screen spans the screen too. Its sprites are drawn by the game's shared 2D sprite
+// drawers (FUN_004dc770, FUN_004ddae0), so they cannot be matched by caller. Two signals, both
+// true only while the map is on screen: the map's page list (0xbb65c0) is live while the player
+// cursor, the page arrows and the room markers draw, and the map itself is the square parchment
+// sprite, drawn one frame-step earlier: it covers the whole PS2 width and overflows the 448
+// height (notes and pictures stop at the 4:3 height, so they keep the centred area). The map
+// then spans the screen at every zoom level; its content stretches horizontally with the
+// parchment, like the full-screen backdrops already do.
+#define MAP_PAGE_LIST 0xbb65c0u
+static const uint32_t sprite_draw_calls[] = { 0x4dc954, 0x4dc979, 0x4dc99e, 0x4dc9c3 };
+
+// The sprite drawer keeps the sprite in esi: corners at +0xC..+0x12 (int16, 1/16 units around
+// 2048); the flag 0x80 at +0x42 means four corners at +0xC..+0x1A instead of two.
+static int map_parchment(CPU *c) {
+    HOSTFN;
+    uint32_t s = c->esi;
+    int32_t x0 = (int16_t)R16(s + 0xC), y0 = (int16_t)R16(s + 0xE),
+            x1 = (int16_t)R16(s + 0x10), y1 = (int16_t)R16(s + 0x12);
+    if (R16(s + 0x42) & 0x80) {
+        int32_t xs[4] = { x0, x1, (int16_t)R16(s + 0x14), (int16_t)R16(s + 0x18) };
+        int32_t ys[4] = { y0, y1, (int16_t)R16(s + 0x16), (int16_t)R16(s + 0x1A) };
+        x0 = x1 = xs[0]; y0 = y1 = ys[0];
+        for (int i = 1; i < 4; i++) {
+            if (xs[i] < x0) x0 = xs[i];
+            if (xs[i] > x1) x1 = xs[i];
+            if (ys[i] < y0) y0 = ys[i];
+            if (ys[i] > y1) y1 = ys[i];
+        }
+    }
+    if (x0 > x1) { int32_t t = x0; x0 = x1; x1 = t; }
+    if (y0 > y1) { int32_t t = y0; y0 = y1; y1 = t; }
+    return x0 <= -4096 + 64 && x1 >= 4096 - 64 && y0 <= -3584 - 64 && y1 >= 3584 + 64;
+}
+
 void nat_ws_gsx(CPU *c) {
     HOSTFN;
     uint32_t from = R32(c->esp);
@@ -112,6 +146,10 @@ void nat_ws_gsx(CPU *c) {
     int full = 0;
     for (unsigned i = 0; i < sizeof full_width_calls / sizeof *full_width_calls; i++)
         full |= from == full_width_calls[i];
+    full |= R32(MAP_PAGE_LIST) != 0;
+    if (!full)
+        for (unsigned i = 0; i < sizeof sprite_draw_calls / sizeof *sprite_draw_calls; i++)
+            if (from == sprite_draw_calls[i]) { full = map_parchment(c); break; }
     double a = ws_aspect();
     double w = (double)(int32_t)rt_guest_call(c, 0x402ba0, 0);   // the render target's width
     double left = full ? 256.0 : 192.0 * a, scale = full ? 1.0 / 512.0 : 1.0 / (384.0 * a);
