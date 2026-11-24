@@ -169,8 +169,8 @@ static FILE *shc_open(const char *vs, const char *fs, const char *mode) {
     snprintf(path, sizeof path, "%s/%s/%016llx.bin", g_game_dir, directory, (unsigned long long)shc_key(vs, fs));
     return fopen(path, mode);
 }
+static int shc_load_bytes(GLuint *program, const uint8_t *b, size_t n);
 static int shc_load_file(GLuint *program, FILE *f) {
-    GLuint p = *program;
     if (!f) return 0;
     fseek(f, 0, SEEK_END);
     long n = ftell(f);
@@ -185,6 +185,14 @@ static int shc_load_file(GLuint *program, FILE *f) {
     ok = b && fread(b, 1, bytes, f) == bytes && shc_checksum(b, bytes) == header.checksum;
     fclose(f);
     n = (long)bytes;
+    ok = ok && shc_load_bytes(program, b, (size_t)n);
+    free(b);
+    return ok;
+}
+// Links the two stages of a validated file body: [vl][VS][fl][FS].
+static int shc_load_bytes(GLuint *program, const uint8_t *b, size_t n) {
+    GLuint p = *program;
+    int ok = n > 8;
     uint32_t vl = 0, fl = 0;
     if (ok) memcpy(&vl, b, 4);
     // Validate using subtraction before forming any file offset. A corrupt signed
@@ -213,7 +221,6 @@ static int shc_load_file(GLuint *program, FILE *f) {
             rt_log("[shader-cache] cached program failed to link; recompiling source\n");
         }
     }
-    free(b);
     return ok;
 }
 static int shc_load(GLuint *program, const char *vs, const char *fs) {
@@ -244,6 +251,118 @@ static void shc_save(GLuint p, GLuint v, GLuint fr, const char *vs, const char *
         rt_log("[shader-cache] writable cache write failure\n");
     free(b);
 }
+// ---------- background compilation ----------
+// Adapted from sh3vita-enhanced (matfsouza, GPL-3.0 with a section 7(b) attribution term: "Silent Hill 3 Enhanced
+// Edition for PS Vita by matfsouza: https://github.com/matfsouza/sh3vita").
+// A program the cache lacks used to be compiled right here: 1.2-1.7 s frozen. Now the draw is skipped for the few frames
+// a worker thread needs; the worker compiles with vitaGL's vglCompileGlslPairToBinary (port/patches/
+// vitagl-sh3-async.patch, no GL state) and stores the program in the writable cache; a later frame links the binaries.
+// One lock (g_shark_lock) keeps every use of the shader compiler apart. The worker unloads the compiler after 5 s
+// without work (about 20 MB of host heap). SH3_SHADER_SYNC=1: compile in place, as before. Boot (frame 0) stays in place.
+#include "shader_jobs.h"
+extern int vglCompileGlslPairToBinary(const char *vs, const char *fs, void **vbin, uint32_t *vsz, void **fbin, uint32_t *fsz) __attribute__((weak));
+static ShaderJobs g_sj;
+static char *g_sj_vs[SJ_MAX], *g_sj_fs[SJ_MAX];   // texts of each queued job
+static uint8_t *g_sj_bin[SJ_MAX];                 // finished file body [vl][VS][fl][FS]
+static size_t g_sj_len[SJ_MAX];
+static SDL_mutex *g_sj_lock, *g_shark_lock;
+static SDL_cond *g_sj_cond;
+static volatile int g_shark_loaded;               // the compiler was started since it was last unloaded
+static int sj_worker(void *arg) {
+    (void)arg;
+    SDL_SetThreadPriority(SDL_THREAD_PRIORITY_LOW);
+    SDL_LockMutex(g_sj_lock);
+    for (;;) {
+        int i = sj_next(&g_sj);
+        if (i < 0) {
+            if (SDL_CondWaitTimeout(g_sj_cond, g_sj_lock, 5000) == SDL_MUTEX_TIMEDOUT && g_shark_loaded && !sj_busy(&g_sj)) {
+                SDL_UnlockMutex(g_sj_lock);
+                SDL_LockMutex(g_shark_lock);
+                if (g_shark_loaded) { (glReleaseShaderCompiler)(); g_shark_loaded = 0; rt_log("[shader-async] compiler unloaded\n"); }
+                SDL_UnlockMutex(g_shark_lock);
+                SDL_LockMutex(g_sj_lock);
+            }
+            continue;
+        }
+        const char *vs = g_sj_vs[i], *fs = g_sj_fs[i];
+        uint64_t key = g_sj.key[i], t0 = SDL_GetPerformanceCounter();
+        SDL_UnlockMutex(g_sj_lock);
+        void *vb = NULL, *fb = NULL;
+        uint32_t vl = 0, fl = 0;
+        SDL_LockMutex(g_shark_lock);
+        int ok = vglCompileGlslPairToBinary(vs, fs, &vb, &vl, &fb, &fl);
+        g_shark_loaded = 1;
+        SDL_UnlockMutex(g_shark_lock);
+        size_t n = ok ? 8 + (size_t)vl + (size_t)fl : 0;
+        uint8_t *b = n ? malloc(n) : NULL;
+        if (b) {
+            memcpy(b, &vl, 4); memcpy(b + 4, vb, vl);
+            memcpy(b + 4 + vl, &fl, 4); memcpy(b + 8 + vl, fb, fl);
+            FILE *f = shc_open(vs, fs, "wb");
+            if (!f || !shc_write_file(f, b, n)) rt_log("[shader-cache] writable cache write failure\n");
+        }
+        if (vb) vglFree(vb);
+        if (fb) vglFree(fb);
+        rt_log("[shader-async] %016llx %s in %u ms\n", (unsigned long long)key, b ? "compiled" : "FAILED",
+               (unsigned)((SDL_GetPerformanceCounter() - t0) * 1000 / SDL_GetPerformanceFrequency()));
+        SDL_LockMutex(g_sj_lock);
+        g_sj_bin[i] = b;
+        g_sj_len[i] = n;
+        sj_finish(&g_sj, i, b != NULL);
+    }
+    return 0;
+}
+// Still queued or compiling: skip the draw without touching GL or the disk (it is asked again on every draw).
+static int link_pending(const char *vs, const char *fs) {
+    if (!g_sj_lock) return 0;
+    SDL_LockMutex(g_sj_lock);
+    int i = sj_find(&g_sj, shc_key(vs, fs)), r = i >= 0 && (g_sj.state[i] == SJ_QUEUED || g_sj.state[i] == SJ_COMPILING);
+    SDL_UnlockMutex(g_sj_lock);
+    return r;
+}
+// 1: linked into *program; 0: queued or compiling (skip this draw); -1: compile it here (boot, failure, full queue)
+static int link_async(GLuint *program, const char *vs, const char *fs) {
+    static int off = -1;
+    if (off < 0) { off = getenv("SH3_SHADER_SYNC") != NULL || !vglCompileGlslPairToBinary; rt_log("[shader-async] %s\n", off ? "off" : "on"); }
+    if (off || !g_pframe) return -1;
+    if (!g_sj_lock) {
+        g_sj_lock = SDL_CreateMutex();
+        g_shark_lock = SDL_CreateMutex();
+        g_sj_cond = SDL_CreateCond();
+        sj_init(&g_sj);
+        if (!g_sj_lock || !g_shark_lock || !g_sj_cond || !SDL_CreateThreadWithStackSize(sj_worker, "sh3shader", 0x100000, NULL)) {
+            rt_log("[shader-async] cannot start the worker: compiling in place\n");
+            off = 1;
+            return -1;
+        }
+    }
+    uint64_t key = shc_key(vs, fs);
+    SDL_LockMutex(g_sj_lock);
+    int st = sj_request(&g_sj, key), r = 0;
+    if (st == SJ_QUEUED) {
+        int i = sj_find(&g_sj, key);
+        if (!g_sj_vs[i]) {
+            g_sj_vs[i] = strdup(vs);
+            g_sj_fs[i] = strdup(fs);
+            if (!g_sj_vs[i] || !g_sj_fs[i]) { free(g_sj_vs[i]); free(g_sj_fs[i]); g_sj_vs[i] = g_sj_fs[i] = NULL; sj_release(&g_sj, i); r = -1; }
+            else { SDL_CondSignal(g_sj_cond); rt_log("[shader-async] %016llx queued (draws skipped until ready)\n", (unsigned long long)key); }
+        }
+    } else if (st == SJ_DONE || st == SJ_FAILED) {
+        int i = sj_take(&g_sj, key);
+        uint8_t *b = g_sj_bin[i];
+        size_t n = g_sj_len[i];
+        free(g_sj_vs[i]); free(g_sj_fs[i]);
+        g_sj_vs[i] = g_sj_fs[i] = NULL;
+        g_sj_bin[i] = NULL;
+        sj_release(&g_sj, i);
+        SDL_UnlockMutex(g_sj_lock);
+        r = b && shc_load_bytes(program, b, n) ? 1 : -1;
+        free(b);
+        return r;
+    } else if (st == SJ_FULL) r = -1;
+    SDL_UnlockMutex(g_sj_lock);
+    return r;
+}
 #endif
 
 uint64_t g_t_link, g_t_tex;   // diagnostics: cumulative link / texture upload time (long frames)
@@ -257,12 +376,25 @@ static GLuint link(const char *vs, const char *fs) {
 static GLuint link_(const char *vs, const char *fs, int prepare) {
     static unsigned s_link_n;
     uint64_t t0 = SDL_GetPerformanceCounter();
+#ifdef __vita__
+    if (!prepare && link_pending(vs, fs)) return 0;
+#endif
     GLuint p = glCreateProgram();
 #ifdef __vita__
     if (!prepare && shc_load(&p, vs, fs)) {
         rt_log("[link] #%u from cache, %u ms\n", ++s_link_n, (unsigned)((SDL_GetPerformanceCounter() - t0) * 1000 / SDL_GetPerformanceFrequency()));
         return p;
     }
+    if (!prepare) {
+        int a = link_async(&p, vs, fs);
+        if (a == 1) {
+            rt_log("[link] #%u compiled in the background, linked in %u ms\n", ++s_link_n, (unsigned)((SDL_GetPerformanceCounter() - t0) * 1000 / SDL_GetPerformanceFrequency()));
+            return p;
+        }
+        if (a == 0) { glDeleteProgram(p); return 0; }   // not ready: the caller skips the draw
+    }
+    if (g_shark_lock) SDL_LockMutex(g_shark_lock);   // the worker may be using the compiler
+    g_shark_loaded = 1;
 #endif
     GLuint v = compile(GL_VERTEX_SHADER, vs), f = compile(GL_FRAGMENT_SHADER, fs);
     glAttachShader(p, v);
@@ -278,6 +410,7 @@ static GLuint link_(const char *vs, const char *fs, int prepare) {
     }
 #ifdef __vita__
     else if (!prepare) shc_save(p, v, f, vs, fs);
+    if (g_shark_lock) SDL_UnlockMutex(g_shark_lock);
 #endif
     rt_log("[link] #%u compiled, %u ms\n", ++s_link_n, (unsigned)((SDL_GetPerformanceCounter() - t0) * 1000 / SDL_GetPerformanceFrequency()));
     glDeleteShader(v);
@@ -569,6 +702,8 @@ static Prog *get_prog(Device *d, VShader *vs, uint32_t fvf, PShader *ps) {
     char *vsrc = vs ? strf(GLSL_PRE_VS "%s", vs->glsl) : ffp_vs(fvf);
     char *body = ps ? strf("%s", ps->glsl_body) : ffp_fs_body(d);
     char *fsrc = build_fs(d, body, opts);
+    GLuint linked = link(vsrc, fsrc);
+    if (!linked) { free(vsrc); free(body); free(fsrc); return NULL; }   // compiling in the background (Vita): skip this draw
     extern unsigned g_stat_progs;
     g_stat_progs++;
     { static int cube_logged; if (!cube_logged && (opts >> 16 & 0xff)) { cube_logged = 1;
@@ -583,7 +718,7 @@ static Prog *get_prog(Device *d, VShader *vs, uint32_t fvf, PShader *ps) {
     p->stage_types = stage_types;
     p->vsource = vs ? vs->source_hash : 0;
     p->fsource = ps ? ps->source_hash : 0;
-    p->prog = link(vsrc, fsrc);
+    p->prog = linked;
     free(vsrc); free(body); free(fsrc);
     glUseProgram(p->prog);
     cur_prog = p->prog;
@@ -1318,6 +1453,7 @@ static void draw_impl(Device *d, uint32_t prim, uint32_t first, uint32_t nverts,
     PShader *ps = ps_get(d->ps);
     { static int seen; if (!seen && d->vs == 0xb) { seen = 1; rt_log("[scene] first draw vs=0x0b at frame %u\n", g_pframe); } }
     Prog *p = get_prog(d, vs, fvf, ps);
+    if (!p) return;
     use_prog(p->prog);
     if (uniform_valid(p->c)) {
         if (vs) { if (vs->nc && !ctl_nouni && (!p->sent || p->vsc_gen != d->vsc_gen)) { glUniform4fv(p->c, vs->nc, &d->vsc[0][0]); p->vsc_gen = d->vsc_gen; if (ph_on) g_stat_ubytes += vs->nc * 16u; } }

@@ -18,7 +18,7 @@ ARG VITAGL_URL=https://github.com/Rinnegatamante/vitaGL.git
 ARG VITAGL_REV=2bdbe895ddc6a7e410a9ea55a8f53d8173c61ad8
 # Patchs à appliquer, séparés par des espaces, depuis port/patches/.
 # Ne pas empiler vitagl-shared-depth.patch et vitagl-sh4-cache.patch sans raison documentée.
-ARG VITAGL_PATCHES="vitagl-shared-depth.patch"
+ARG VITAGL_PATCHES="vitagl-shared-depth.patch vitagl-sh3-async.patch"
 # Options de compilation vitaGL (les mêmes que le candidat SH4 qualifié).
 ARG VITAGL_FLAGS="NO_DEBUG=1 STORE_DEPTH_STENCIL=1"
 

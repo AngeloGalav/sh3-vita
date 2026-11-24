@@ -176,7 +176,7 @@ The in-game credits page lists the first four:
 - [vitaGL](https://github.com/Rinnegatamante/vitaGL) by Rinnegatamante, the OpenGL layer the port draws with (and vitaShaRK, its shader compiler bridge)
 - [SilentHill3.WidescreenFix](https://github.com/ThirteenAG/WidescreenFixesPack) by ThirteenAG, ported for the widescreen
 - [sh3vita](https://github.com/vallfrr/sh3vita) by vallfrr (lens flare switch, hospital filter)
-- Silent Hill 3 Enhanced Edition for PS Vita by matfsouza: https://github.com/matfsouza/sh3vita (queued texture uploads, half-resolution fog)
+- Silent Hill 3 Enhanced Edition for PS Vita by matfsouza: https://github.com/matfsouza/sh3vita (queued texture uploads, half-resolution fog, background shader compilation)
 - [sh2-vita](https://github.com/AngeloGalav/sh2-vita) by AngeloGalav, the [VitaSDK](https://vitasdk.org/) team and [pl_mpeg](https://github.com/phoboslab/pl_mpeg) by Dominic Szablewski
 
 AI-assisted port by [AngeloGalav](https://github.com/AngeloGalav). Third-party code compiled into the port is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), with texts in [LICENSES/](LICENSES/).
