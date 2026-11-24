@@ -86,8 +86,8 @@ static void dispatch(uint32_t k, uint32_t *r, uint32_t nw) {
         gfx_copy_gl(getp(r + 1), getp(r + 3), n, n ? rects : NULL, hp ? (const int32_t *)(r + 7 + 4 * n) : NULL);
         break;
     }
-    case R_FREE: res_free((int)r[1], getp(r + 2)); break;
-    case R_CALL: ((void (*)(void *))(uintptr_t)getp(r + 1))(getp(r + 3)); break;
+    case R_FREE: gfx_addhalf_end(); res_free((int)r[1], getp(r + 2)); break;
+    case R_CALL: gfx_addhalf_end(); ((void (*)(void *))(uintptr_t)getp(r + 1))(getp(r + 3)); break;
     case R_VSDEL: vs_delete(r[1]); break;
     case R_PSDEL: ps_delete(r[1]); break;
     }

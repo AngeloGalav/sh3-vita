@@ -667,7 +667,13 @@ static GLuint depth_rb(Surface *s) {
 int surf_is_gl(const Surface *s) { return s->is_backbuffer || (s->usage & 1) || (s->tex && (s->tex->usage & 1)); }
 
 static void gl_state_invalidate(void);
+// Half-resolution additive sprite run (see addhalf_* below gfx_draw's helpers): drawn into `tex`, added to the target when it ends.
+static struct { GLuint fbo, tex, rt_fbo; unsigned w, h, rw, rh; int active; } addh;
+static GLuint s_target_fbo;   // FBO of the current render target
+static unsigned addh_run;     // sprites in the current run (half size or not), 0 = no run
+void gfx_addhalf_end(void);
 void gfx_bind_target(Device *d) {
+    gfx_addhalf_end();
     int level;
     gl_state_invalidate();   // a target switch is a scene boundary on vitaGL: send the states again
     GLuint ct = color_tex(d->rt, &level);
@@ -690,6 +696,7 @@ void gfx_bind_target(Device *d) {
         rt_log("[rt] FBO %ux%u (slot %d)\n", rw, rh, (int)(fs - pool));
     }
     glBindFramebuffer(GL_FRAMEBUFFER, fs->fbo);
+    s_target_fbo = fs->fbo;
     GLuint rb = d->ds ? depth_rb(d->ds) : 0;
     // Attachments change only with the target, avoiding redundant state changes on every draw.
     if (fs->ct != ct || fs->level != level || fs->rb != rb) {
@@ -753,6 +760,7 @@ static void apply_states(Device *d) {
     uint32_t *rs = d->rs;
     unsigned vsh = rt_shift(d->rt);
     GLint vp[4] = {(GLint)(d->vp.x >> vsh), (GLint)(d->vp.y >> vsh), (GLint)(d->vp.w >> vsh), (GLint)(d->vp.h >> vsh)};
+    if (addh.active) { vp[0] = vp[1] = 0; vp[2] = (GLint)addh.w; vp[3] = (GLint)addh.h; }   // full-target viewport, at the buffer's size
     if (!(gc.known & C_VP) || memcmp(vp, gc.vp, sizeof vp)) { glViewport(vp[0], vp[1], vp[2], vp[3]); memcpy(gc.vp, vp, sizeof vp); gc.known |= C_VP; }
     float zr[2] = {d->vp.minz, d->vp.maxz};
     if (!(gc.known & C_ZR) || memcmp(zr, gc.zr, sizeof zr)) { glDepthRange(zr[0], zr[1]); memcpy(gc.zr, zr, sizeof zr); gc.known |= C_ZR; }
@@ -1158,9 +1166,115 @@ static void ctl_poll(void) {}
 #define ctl_cut_draw(d, prim, n, np) ((void)0)
 #define ctl_nouni 0
 #endif
+// ---------- half-resolution additive sprites ----------
+// Fog and particles are long runs of screen-sized pre-transformed sprites (FVF 0x144, fixed pipeline, no depth, blend
+// SRCALPHA/ONE). Adding does not depend on order or on what is underneath: the run is drawn into a black buffer of half
+// the width and height and that buffer is added to the target in one pass (ONE, ONE). A quarter of the pixels; less sharp.
+// Adapted from sh3vita-enhanced's fog_half (matfsouza, GPL-3.0 with a section 7(b) attribution term: "Silent Hill 3
+// Enhanced Edition for PS Vita by matfsouza: https://github.com/matfsouza/sh3vita") and from sh3vita's fx_route (vallfrr, GPL-3.0).
+// Ours: only a run that had ADDH_MIN sprites in the previous frame is drawn that way (runs are numbered within the
+// frame), so short runs (interface) keep full size and do not pay for the target change; flares and halos test depth, so
+// they are never part of a run. The park (frame trace, PC): one run of 193 sprites on the 512x512 scene target.
+// SH3_FOG_HALF=0 off, 2 (Vita default), 3, 4 = divisor; elsewhere off by default.
+#ifndef ADDH_MIN
+#define ADDH_MIN 40
+#endif
+#define ADDH_RUNS 64
+static uint16_t addh_prev[ADDH_RUNS], addh_cur[ADDH_RUNS];
+static unsigned addh_ord, st_addh_runs, st_addh_sprites;
+static int addh_div(void) {
+    static int div = -1;
+    if (div < 0) {
+        const char *e = getenv("SH3_FOG_HALF");
+#ifdef __vita__
+        div = e ? atoi(e) : 2;
+#else
+        div = e ? atoi(e) : 0;
+#endif
+        if (div < 2 || div > 4) div = 0;
+        rt_log("[addhalf] additive sprite runs: %s (divisor %d)\n", div ? "reduced" : "full size", div);
+    }
+    return div;
+}
+static int addh_sprite(const Device *d) {
+    const uint32_t *rs = d->rs;
+    return d->vs == 0x144 && !d->ps && !rs[7] && !rs[52] && rs[27] && rs[19] == 5 && rs[20] == 2 && rs[171] <= 1 &&
+           (rs[168] & 0xf) == 0xf && !rs[47] && d->rt && d->rt->w >= 512 && !rt_shift(d->rt) && d->tex[0] &&
+           (!d->rt->tex || d->tex[0] != d->rt->tex) &&
+           d->vp.x == 0 && d->vp.y == 0 && d->vp.w == d->rt->w && d->vp.h == d->rt->h;
+}
+static void addh_begin(Device *d) {
+    // multiples of 8: with an odd height the enhanced port had one row that was never cleared (a white line)
+    unsigned div = (unsigned)addh_div(), w = ((d->rt->w + div - 1) / div + 7) & ~7u, h = ((d->rt->h + div - 1) / div + 7) & ~7u;
+    GLuint rt_fbo = s_target_fbo;
+    gl_state_invalidate();
+    if (!addh.tex || addh.w != w || addh.h != h) {
+        if (!addh.tex) glGenTextures(1, &addh.tex);
+        if (!addh.fbo) glGenFramebuffers(1, &addh.fbo);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, addh.tex);
+        gfx_sampler_forget(addh.tex);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, (GLsizei)w, (GLsizei)h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        glBindFramebuffer(GL_FRAMEBUFFER, addh.fbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, addh.tex, 0);
+        addh.w = w; addh.h = h;
+        rt_log("[addhalf] buffer %ux%u for the %ux%u target\n", w, h, d->rt->w, d->rt->h);
+    } else glBindFramebuffer(GL_FRAMEBUFFER, addh.fbo);
+    addh.rt_fbo = rt_fbo; addh.rw = d->rt->w; addh.rh = d->rt->h;
+    glViewport(0, 0, (GLsizei)w, (GLsizei)h);
+    glDisable(GL_SCISSOR_TEST);
+    glColorMask(1, 1, 1, 1);
+    glClearColor(0, 0, 0, 0);
+    glClear(GL_COLOR_BUFFER_BIT);
+    addh.active = 1;
+}
+// Ends the current run, reduced or not; the prepare thread calls it before anything that is not a sprite of the run.
+void gfx_addhalf_end(void) {
+    if (!addh_run) return;
+    if (addh_ord < ADDH_RUNS) addh_cur[addh_ord++] = (uint16_t)(addh_run > 65535 ? 65535 : addh_run);
+    unsigned n = addh_run;
+    addh_run = 0;
+    if (!addh.active) return;
+    addh.active = 0;
+    st_addh_runs++; st_addh_sprites += n;
+    gl_state_invalidate();
+    glBindFramebuffer(GL_FRAMEBUFFER, addh.rt_fbo);
+    glViewport(0, 0, (GLsizei)addh.rw, (GLsizei)addh.rh);
+    glDisable(GL_SCISSOR_TEST); glDisable(GL_DEPTH_TEST); glDisable(GL_CULL_FACE); glDisable(GL_STENCIL_TEST);
+    glDisable(GL_POLYGON_OFFSET_FILL);
+    glDepthMask(0);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ONE, GL_ONE);
+    glBlendEquation(GL_FUNC_ADD);
+    glColorMask(1, 1, 1, 1);
+    use_prog(g_copy_prog);
+    bind_vbo(0);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, addh.tex);
+    static const float quad[] = {-1, -1, 0, 0, 1, -1, 1, 0, -1, 1, 0, 1, 1, 1, 1, 1};
+    for (int r = 0; r < 16; r++) if (enabled_attrs & (1u << r)) glDisableVertexAttribArray((GLuint)r);
+    enabled_attrs = 1;
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 16, quad);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+}
+static void addh_frame(void) {   // present: this frame's run lengths predict the next frame's
+    gfx_addhalf_end();
+    memcpy(addh_prev, addh_cur, sizeof addh_prev);
+    memset(addh_cur, 0, sizeof addh_cur);
+    addh_ord = 0;
+}
 void gfx_draw(Device *d, uint32_t prim, uint32_t first, uint32_t nverts, uint32_t nprims, const void *indices,
               int index32, uint32_t min_index, const uint8_t *up, uint32_t up_stride, const uint8_t *const *inl) {
     if (ctl_skip_draw(d, nverts)) return;
+    if (addh_div()) {
+        if (!addh_sprite(d)) gfx_addhalf_end();
+        else if (!addh_run++ && addh_ord < ADDH_RUNS && addh_prev[addh_ord] >= ADDH_MIN) addh_begin(d);
+    }
     ctl_cut_draw(d, prim, &nverts, &nprims);
 #ifdef __vita__
     static int vramlog = -1;   // SH4_VRAMLOG: vglMemFree walks the heap, too expensive for every draw by default
@@ -1372,6 +1486,7 @@ static void scissor_clamped(Device *d, int32_t x, int32_t y, int32_t w, int32_t 
 }
 void gfx_clear(Device *d, uint32_t flags, uint32_t color, float z, uint32_t stencil, int nrects, const int32_t *rects) {
     SLOW("clear", flags, nrects);
+    gfx_addhalf_end();
     extern unsigned g_stat_clears;
     g_stat_clears++;
     gl_state_invalidate();   // Clear sets colour/depth/stencil masks and the scissor test itself
@@ -1447,6 +1562,7 @@ void surf_flush_pending(Surface *dst) {
 
 // Consumer: per-draw copy of a quad (rects: x1,y1,x2,y2; points: destination, always filled in).
 void gfx_copy_gl(Surface *src, Surface *dst, uint32_t n, const int32_t *rects, const int32_t *points) {
+    gfx_addhalf_end();
     for (uint32_t i = 0; i < n; i++) {
         int32_t x = rects[4 * i], y = rects[4 * i + 1], w = rects[4 * i + 2] - x, h = rects[4 * i + 3] - y;
         int32_t dx = points[2 * i], dy = points[2 * i + 1];
@@ -1670,6 +1786,7 @@ static void dump_display_named(const char *name) {
 #endif
 void gfx_present(Device *d) {
     SLOW("present", 0, 0);
+    addh_frame();
     int ww, wh, level;
     static unsigned frames, last_ms;
     frames++;
@@ -1733,6 +1850,7 @@ void gfx_present(Device *d) {
             q_report(n);
 #endif
             prep_report(n);
+            { static unsigned pr, ps_; rt_log("[addhalf] per frame: %.1f reduced runs, %.0f sprites\n", (st_addh_runs - pr) / n, (st_addh_sprites - ps_) / n); pr = st_addh_runs; ps_ = st_addh_sprites; }
         }
         n_long = 0; ms_max = 0;
         memset(g_t_ph, 0, sizeof g_t_ph); g_stat_vbytes = g_stat_ubytes = 0; g_t_copy = 0; memset(g_stat_cp, 0, sizeof g_stat_cp);

@@ -33,6 +33,7 @@ void prep_gdrain(void);                                          // game thread:
 
 // on the draw.c / resource.c side
 int gfx_use_vbo(void);
+void gfx_addhalf_end(void);                                       // ends a half-resolution sprite run (draw.c), consumer only
 uint32_t gfx_stream_mask(const Device *d, uint32_t *fvf_stride);   // streams read by the current VS (+ stride of an FVF)
 int surf_is_gl(const Surface *s);
 void gfx_copy_gl(Surface *src, Surface *dst, uint32_t n, const int32_t *rects, const int32_t *points);
