@@ -22,7 +22,7 @@ sh3-vita runs Silent Hill 3 from the PC version's own data. Unlike [sh2-vita](ht
 
 On a real PS Vita (November 2026, extended memory budget, `libshacccg.suprx` installed):
 
-- Boots through the Konami logo, the content warning and the port's credits page, then plays the opening movie at 30 fps with picture and sound from a converted `op.mp4` (see Install; about 20 fps from the original `op.000`) and reaches the title menu (New Game / Load / Options, no Exit)
+- Boots through the Konami logo, the port's credits page and the content warning, then plays the opening movie at 30 fps with picture and sound from a converted `op.mp4` (see Install; about 20 fps from the original `op.000`) and reaches the title menu (New Game / Load / Options, no Exit)
 - New Game: the intro at Lakeside Amusement Park and the first areas, with music, cutscene audio and in-game sound effects (footsteps, doors, items)
 - The Vita button layout below
 - Saving and loading a game
@@ -162,7 +162,7 @@ are what the code does with the variable unset.
 | `SH3_MV_FEED=0` | Vita, MP4 playback: stop feeding the game's own movie renderer black samples (default on: without them the game's movie loop runs at 10 fps). |
 | `SH3_MV_TEX=phy` / `SH3_MV_APPUTIL=0` / `SH4_CDRAM_KEEP_MB=N` | Vita, MP4 playback: decoder frame memory in phycont instead of cdram / skip `sceAppUtilInit` / cdram left free for the decoder (default 32 MB). Defaults are the console-tested setup. |
 | `SH3_MV_PRIO=0xA0` | Vita, MP4 playback: base priority of the sceAvPlayer threads (a thread priority, 0-255). |
-| `SH3_NO_CREDITS=1` | Skips the port's credits page before the opening movie (scripted runs). |
+| `SH3_NO_CREDITS=1` | Skips the port's credits page before the content warning (scripted runs). |
 | `SH3_FPS=60` | Vita: turns the 30 fps cap off (the game then swings between 60 and 20–30 fps). |
 | `SH4_INTERP=1` | Vita: turns on the frame interpolation inherited from SH4 (adds blended frames; off for SH3 because it undid the 30 fps cap). |
 | `SH3_NATVERIFY=1` | Runs the recompiled originals of the native math functions too and logs any mismatch (`[nat]`). |

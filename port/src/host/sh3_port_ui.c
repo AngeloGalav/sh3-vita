@@ -1,7 +1,7 @@
 // The port's own screens, drawn with the game's text renderer so they look like the rest of the PC menus:
-//  - a credits page after the boot logos/warning, before the boot movie (nat_title_scene wraps FUN_005d9470, the
-//    title scene's per-frame function: its state 7 fades out and returns code 7, which starts op.000; until the
-//    page is done that state is not run). The game's text lands in the centred 4:3 area like the rest of the interface;
+//  - a credits page after the boot logos, before the content warning (nat_title_scene wraps FUN_005d9470, the
+//    title scene's per-frame function: its state 3 is the warning; until the page is done that state is not
+//    run). The game's text lands in the centred 4:3 area like the rest of the interface;
 //  - nat_title_mode wraps FUN_005d8e80 (the title screen's per-frame mode function) for the movie test hooks;
 //  - the port's version (repository VERSION file) in the title menu's bottom left corner (nat_title_menu wraps
 //    FUN_005d80c0, which draws the New Game / Load / Options / Exit rows each frame).
@@ -127,6 +127,7 @@ static int credits_frame(CPU *c) {
     if (credits_done < 0) credits_done = getenv("SH3_NO_CREDITS") != NULL;
     if (credits_done) return 0;
     uint32_t now = SDL_GetTicks();
+    if (!credits_t0 && !rt_guest_call(c, 0x5ff1c0, 2, 0, 1)) return 1;   // messages not loaded yet (the warning waits for the same)
     if (!credits_t0) { credits_t0 = now; rt_log("[port-ui] credits page\n"); }
     uint32_t t = now - credits_t0;
     // confirm skips once the page is in (same call the title menu uses for "decide")
@@ -143,14 +144,14 @@ static int credits_frame(CPU *c) {
 }
 
 // FUN_005d9470 wrapper (no arguments; returns 1 to stay in the title scene). Its state stack: depth [0xbcc658],
-// states [0xbcc65c + 4*i]; the function first deepens it (FUN_005f1b50) and reads the top. State 7 is the one
-// that fades out and returns code 7 = start the boot movie (table index 1, op.000): the credits run in its place.
+// states [0xbcc65c + 4*i]; the function first deepens it (FUN_005f1b50) and reads the top. The boot order (0x71e018)
+// is 0 1 2, 5 = logos, 3 = content warning, 7 = boot movie (op.000): the credits run before state 3 starts.
 #define SCENE_DEPTH  0xbcc658u
 #define SCENE_STATES 0xbcc65cu
 void F_005d9470_orig(CPU *c);
 void nat_title_scene(CPU *c) {
     HOSTFN;
-    if (credits_done != 1 && R32(SCENE_STATES + 4 * (R32(SCENE_DEPTH) + 1)) == 7 && credits_frame(c)) {
+    if (credits_done != 1 && R32(SCENE_STATES + 4 * (R32(SCENE_DEPTH) + 1)) == 3 && credits_frame(c)) {
         c->eax = 1;
         c->esp += 4;                 // ret
         return;
