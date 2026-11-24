@@ -358,6 +358,7 @@ if TARGET == "sh3":
         0x62a382: "nat_disp_62a382",
         0x66f9c0: "nat_crt_memcpy",   # _memcpy/_memmove (cdecl dst, src, n) -> returns dst
         0x6635da: "nat_crt_cifmod",   # _CIfmod: x87 ST(1)=x, ST(0)=y -> ST(0)=fmod(x,y) (CRT __cintrindisp2 uses fxam/xlat + .text jump table)
+        0x5e6040: "nat_cfg_fog",      # Options > Configuration "Resolution" row -> "Fog" (fog quality), src/host/sh3_texq_menu.c
         0x5e62a0: "nat_cfg_texq",     # Options > Configuration "Screen Mode" row -> "Textures" (texture quality), src/host/sh3_texq_menu.c
         # Widescreen 960x544 (src/host/sh3_widescreen.c, ThirteenAG's SilentHill3.WidescreenFix ported):
         0x682ba0: "nat_ws_gsx",       # 2D x -> pixels: interface in a centred 4:3 area, stretched calls full width

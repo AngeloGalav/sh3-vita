@@ -1310,26 +1310,52 @@ static void ctl_poll(void) {}
 // Ours: only a run that had ADDH_MIN sprites in the previous frame is drawn that way (runs are numbered within the
 // frame), so short runs (interface) keep full size and do not pay for the target change; flares and halos test depth, so
 // they are never part of a run. The park (frame trace, PC): one run of 193 sprites on the 512x512 scene target.
-// SH3_FOG_HALF=0 off, 2 (Vita default), 3, 4 = divisor; elsewhere off by default.
+// SH3_FOG_HALF=0 off, 2 = half, 4 = quarter (tests); the player's choice is fogq_get below.
 #ifndef ADDH_MIN
 #define ADDH_MIN 40
 #endif
 #define ADDH_RUNS 64
 static uint16_t addh_prev[ADDH_RUNS], addh_cur[ADDH_RUNS];
 static unsigned addh_ord, st_addh_runs, st_addh_sprites;
-static int addh_div(void) {
-    static int div = -1;
-    if (div < 0) {
+// Fog quality, a player option (Options > Configuration > Fog, src/host/sh3_texq_menu.c): 0 = low (a quarter of
+// the width and height), 1 = medium (half), 2 = high (full size). SH3_FOG_HALF, when set, wins over the saved choice.
+static volatile int g_fogq = -1;   // set by the game's thread
+static int addh_divisor = -1;      // the drawing thread's own copy, taken between frames (never inside a run)
+int fogq_get(void) {
+    int q = __atomic_load_n(&g_fogq, __ATOMIC_ACQUIRE);
+    if (q < 0) {
         const char *e = getenv("SH3_FOG_HALF");
-#ifdef __vita__
-        div = e ? atoi(e) : 2;
+#ifdef SH3_PORT
+        int fogq_ini_value(void);   // sh3port.ini
+        int saved = fogq_ini_value();
 #else
-        div = e ? atoi(e) : 0;
+        int saved = -1;
 #endif
-        if (div < 2 || div > 4) div = 0;
-        rt_log("[addhalf] additive sprite runs: %s (divisor %d)\n", div ? "reduced" : "full size", div);
+#if defined(__vita__) && defined(SH3_PORT)
+        int def = 1;
+#else
+        int def = 2;
+#endif
+        q = e ? (atoi(e) == 2 ? 1 : atoi(e) > 2 && atoi(e) <= 4 ? 0 : 2) : saved >= 0 ? saved : def;
+        int expect = -1;
+        __atomic_compare_exchange_n(&g_fogq, &expect, q, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+        q = __atomic_load_n(&g_fogq, __ATOMIC_ACQUIRE);
     }
-    return div;
+    return q;
+}
+void fogq_set(int q) {
+    if (q >= 0 && q <= 2) __atomic_store_n(&g_fogq, q, __ATOMIC_RELEASE);
+}
+static void addh_div_update(void) {
+    static const int DIV[3] = {4, 2, 0};
+    int div = DIV[fogq_get()];
+    if (div == addh_divisor) return;
+    addh_divisor = div;
+    rt_log("[addhalf] additive sprite runs: %s (divisor %d)\n", div ? "reduced" : "full size", div);
+}
+static int addh_div(void) {
+    if (addh_divisor < 0) addh_div_update();
+    return addh_divisor;
 }
 static int addh_sprite(const Device *d) {
     const uint32_t *rs = d->rs;
@@ -1344,8 +1370,13 @@ static void addh_begin(Device *d) {
     GLuint rt_fbo = s_target_fbo;
     gl_state_invalidate();
     if (!addh.tex || addh.w != w || addh.h != h) {
-        if (!addh.tex) glGenTextures(1, &addh.tex);
-        if (!addh.fbo) glGenFramebuffers(1, &addh.fbo);
+        if (addh.tex) {   // size changed (the option, or the game's rendering resolution): start again
+            gfx_sampler_forget(addh.tex);
+            glDeleteFramebuffers(1, &addh.fbo);
+            glDeleteTextures(1, &addh.tex);
+        }
+        glGenTextures(1, &addh.tex);
+        glGenFramebuffers(1, &addh.fbo);
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, addh.tex);
         gfx_sampler_forget(addh.tex);
@@ -1402,6 +1433,7 @@ static void addh_frame(void) {   // present: this frame's run lengths predict th
     memcpy(addh_prev, addh_cur, sizeof addh_prev);
     memset(addh_cur, 0, sizeof addh_cur);
     addh_ord = 0;
+    addh_div_update();
 }
 void gfx_draw(Device *d, uint32_t prim, uint32_t first, uint32_t nverts, uint32_t nprims, const void *indices,
               int index32, uint32_t min_index, const uint8_t *up, uint32_t up_stride, const uint8_t *const *inl) {

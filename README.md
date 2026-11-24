@@ -93,7 +93,7 @@ With FTP on the console (VitaShell: SELECT once its SELECT button is set to FTP,
 
 ## Options
 
-The game renders at the Vita's native 960x544 (a port of ThirteenAG's SilentHill3.WidescreenFix, GPL-3.0, following sh3-nx's approach): gameplay is Hor+, the interface stays in a centred 4:3 area, and Options → Configuration lists that single resolution. The pad's L and R change the Options pages.
+The game renders at the Vita's native 960x544 (a port of ThirteenAG's SilentHill3.WidescreenFix, GPL-3.0, following sh3-nx's approach): gameplay is Hor+, the interface stays in a centred 4:3 area. The pad's L and R change the Options pages.
 
 **Options → Configuration → Textures**, reached from the title menu, selects the
 texture storage quality. It replaces the PC "Screen Mode" row in the Western
@@ -110,7 +110,17 @@ The choice is applied when you confirm and is saved as `textures=0|1|2` in
 looked at on the PC with the Vita texture path emulated; its VRAM and speed cost
 on a Vita is not measured.
 
-Options → Configuration → Resolution shows the single 960x544 mode the port renders at.
+**Options → Configuration → Fog** (the PC "Resolution" row; the port has the single 960x544 mode) selects the
+size the long runs of fog and particle sprites are drawn at; everything else keeps its size. Saved as
+`fog=0|1|2` in `sh3port.ini`. The CJK menus keep the original label.
+
+| Setting | Meaning |
+|---|---|
+| Low | A quarter of the width and height. |
+| **Medium** (default) | Half. |
+| High | Full size. |
+
+Its speed on a Vita is not measured. `SH3_FOG_HALF=0|2|4` (full, half, quarter) wins over the saved choice.
 
 ## Status
 
