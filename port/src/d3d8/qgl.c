@@ -30,7 +30,7 @@ enum { OP_PAD, OP_ENABLE, OP_DISABLE, OP_TEXPARAM, OP_BINDFB, OP_BINDTEX, OP_VIE
        OP_ACTIVETEX, OP_VAP, OP_U4FV, OP_U1I, OP_U1F, OP_USEPROG, OP_ENVA, OP_DISVA, OP_DRAW, OP_CLEARCOL, OP_CLEARDEPTH,
        OP_CLEARSTENCIL, OP_DEPTHRANGE, OP_DEPTHFUNC, OP_DEPTHMASK, OP_STENCILMASK, OP_STENCILOP, OP_STENCILFUNC, OP_SCISSOR,
        OP_POLYOFF, OP_FRONTFACE, OP_CULLFACE, OP_BLENDFUNC, OP_BLENDEQ, OP_BINDBUF, OP_BUFDATA, OP_BUFSUB, OP_DELBUF, OP_DELTEX,
-       OP_DELRB, OP_BINDRB, OP_RBSTORAGE, OP_FBRB, OP_SWAP, OP_TEX565, OP_TEX_YUV };
+       OP_DELRB, OP_BINDRB, OP_RBSTORAGE, OP_FBRB, OP_SWAP, OP_TEX565, OP_TEX_YUV, OP_TEXIMG, OP_TEXSUB };
 
 int q_on = -1;
 static uint32_t *ring;
@@ -227,6 +227,12 @@ static void exec_inner(unsigned op, const uint32_t *a) {
     case OP_BINDRB: glBindRenderbuffer(a[0], a[1]); break;
     case OP_RBSTORAGE: glRenderbufferStorage(a[0], a[1], (GLsizei)a[2], (GLsizei)a[3]); break;
     case OP_FBRB: glFramebufferRenderbuffer(a[0], a[1], a[2], a[3]); break;
+    case OP_TEXIMG:   // target level ifmt w h border fmt type | pixels
+        glTexImage2D(a[0], (GLint)a[1], (GLint)a[2], (GLsizei)a[3], (GLsizei)a[4], (GLint)a[5], a[6], a[7], a + 8);
+        break;
+    case OP_TEXSUB:   // target level x y w h fmt type | pixels
+        glTexSubImage2D(a[0], (GLint)a[1], (GLint)a[2], (GLint)a[3], (GLsizei)a[4], (GLsizei)a[5], a[6], a[7], a + 8);
+        break;
     case OP_TEX565:
         glTexSubImage2D(GL_TEXTURE_2D, (GLint)a[0], 0, 0, (GLsizei)a[1], (GLsizei)a[2], GL_RGB, GL_UNSIGNED_SHORT_5_6_5, (const void *)(uintptr_t)a[3]);
         *(volatile int *)(uintptr_t)a[4] = 0;
@@ -411,7 +417,7 @@ static void play(int interp) {
                 const float *r = u < U_MAX && u < uk_nu ? rep[u] : NULL;
                 u++;
                 if (r) { glUniform4fv((GLint)a[0], op == OP_U4FV ? (GLsizei)a[1] : 1, r); continue; }
-            } else if (op == OP_TEX565 || op == OP_TEX_YUV || op == OP_DELBUF || op == OP_DELTEX || op == OP_DELRB) continue;
+            } else if (op == OP_TEX565 || op == OP_TEX_YUV || op == OP_TEXIMG || op == OP_TEXSUB || op == OP_DELBUF || op == OP_DELTEX || op == OP_DELRB) continue;
         }
         exec(op, a);
     }
@@ -621,6 +627,41 @@ void q_tex_yuv(GLsizei w, GLsizei h, const void *px, size_t bytes, volatile int 
     QENTER(glCompressedTexImage2D(GL_TEXTURE_2D, 0, fmt, w, h, 0, (GLsizei)bytes, px); *busy = 0);
     uint32_t a[] = {(uint32_t)w, (uint32_t)h, (uint32_t)bytes, (uint32_t)(uintptr_t)px, (uint32_t)(uintptr_t)busy, (uint32_t)fmt};
     emit(OP_TEX_YUV, a, 6);
+}
+
+// Texture uploads in the queue: a direct glTexImage2D/glTexSubImage2D waits until the render thread has finished
+// everything before it, and the game rewrites small textures every frame (up_image, resource.c). The pixels are copied
+// into the ring and uploaded in order instead. A blob bigger than maxrec, a NULL image or an unknown format keeps the
+// direct call. SH3_TEXUP=0: always direct.
+// OP_TEXIMG and the size rule come from sh3vita-enhanced (matfsouza, GPL-3.0 with a section 7(b) attribution term:
+// "Silent Hill 3 Enhanced Edition for PS Vita by matfsouza: https://github.com/matfsouza/sh3vita"); OP_TEXSUB is ours.
+static unsigned st_texq, st_texdirect;
+static unsigned tex_bytes(GLenum fmt, GLenum type, GLsizei w, GLsizei h) {
+    unsigned bpp = type == GL_UNSIGNED_BYTE ? (fmt == GL_RGBA ? 4 : fmt == GL_RGB ? 3 : 0)
+                 : (type == GL_UNSIGNED_SHORT_5_6_5 || type == GL_UNSIGNED_SHORT_4_4_4_4 || type == GL_UNSIGNED_SHORT_5_5_5_1) ? 2 : 0;
+    if (bpp == 3 && (w * 3) % 4) return 0;   // rows padded by the unpack alignment
+    return bpp * (unsigned)w * (unsigned)h;
+}
+static int tex_queue(unsigned op, const uint32_t *a, unsigned bytes, const void *px) {
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("SH3_TEXUP"); on = !(e && *e == '0'); rt_log("[q] texture uploads: %s\n", on ? "queued" : "direct"); }
+    if (on && px && bytes && emit_blob(op, a, 8, px, bytes)) { st_texq++; return 1; }
+    st_texdirect++;
+    return 0;
+}
+void q_glTexImage2D(GLenum target, GLint level, GLint ifmt, GLsizei w, GLsizei h, GLint border, GLenum fmt, GLenum type, const void *px) {
+    QENTER(glTexImage2D(target, level, ifmt, w, h, border, fmt, type, px));
+    uint32_t a[] = {target, (uint32_t)level, (uint32_t)ifmt, (uint32_t)w, (uint32_t)h, (uint32_t)border, fmt, type};
+    if (tex_queue(OP_TEXIMG, a, tex_bytes(fmt, type, w, h), px)) return;
+    q_sync_n("glTexImage2D");
+    glTexImage2D(target, level, ifmt, w, h, border, fmt, type, px);
+}
+void q_glTexSubImage2D(GLenum target, GLint level, GLint x, GLint y, GLsizei w, GLsizei h, GLenum fmt, GLenum type, const void *px) {
+    QENTER(glTexSubImage2D(target, level, x, y, w, h, fmt, type, px));
+    uint32_t a[] = {target, (uint32_t)level, (uint32_t)x, (uint32_t)y, (uint32_t)w, (uint32_t)h, fmt, type};
+    if (tex_queue(OP_TEXSUB, a, tex_bytes(fmt, type, w, h), px)) return;
+    q_sync_n("glTexSubImage2D");
+    glTexSubImage2D(target, level, x, y, w, h, fmt, type, px);
 }
 
 // 30 fps lock (Vita, default on; SH3_FPS=60 turns it off): the game draws as fast as it can and
@@ -903,6 +944,9 @@ void q_report(double frames) {
         char ops[300] = "";
         for (int i = 1; i < 45; i++) { double v = (st_op[i] - p_op[i]) / frames; size_t l = strlen(ops); if (v >= 0.5 && l < sizeof ops - 30) snprintf(ops + l, sizeof ops - l, " %s:%.0f", opn[i], v); }
         rt_log("[q] recs/frame:%s\n", ops);
+        static unsigned p_texq, p_texdirect;
+        rt_log("[q] texture uploads/frame: %.1f queued, %.1f direct\n", (st_texq - p_texq) / frames, (st_texdirect - p_texdirect) / frames);
+        p_texq = st_texq; p_texdirect = st_texdirect;
         if (ip_on) rt_log("[q] interpolation: %u intermediate frames, %u cuts, %u too big, %u without (%u stops), max frame %u KB; intermediate pass %.2f ms, pairing %.2f ms (%.0f uploads, %.0f paired, %.0f vec4), real %.2f ms (GPU %.2f / %.2f)\n", st_ip, st_cut, st_ovf, st_noip, st_off, st_fbmax / 1024, st_t1 * k, st_tp * k, st_nk * k * 1000, st_nl * k * 1000, st_nv * k * 1000, st_t0 * k, st_g1 * k, st_g0 * k);
         if (skip_large_enabled) rt_log("[q] large-frame prediction: %u direct frames, %u smaller than cap\n", st_large_skip, st_large_false);
         if (qprof) {

@@ -13,6 +13,8 @@ void q_swap(void);
 void q_tex565(GLint level, GLsizei w, GLsizei h, const void *px, volatile int *busy);   // glTexSubImage2D 565 on the render thread; *busy = 0 once read
 void q_tex_yuv(GLsizei w, GLsizei h, const void *px, size_t bytes, volatile int *busy, GLenum fmt); // NV12 YUV upload on the render thread; *busy = 0 once read
 void q_report(double frames);
+void q_glTexImage2D(GLenum target, GLint level, GLint ifmt, GLsizei w, GLsizei h, GLint border, GLenum fmt, GLenum type, const void *px);
+void q_glTexSubImage2D(GLenum target, GLint level, GLint x, GLint y, GLsizei w, GLsizei h, GLenum fmt, GLenum type, const void *px);
 
 #ifndef QGL_IMPL
 void q_glEnable(GLenum); void q_glDisable(GLenum); void q_glTexParameteri(GLenum, GLenum, GLint);
@@ -90,9 +92,9 @@ void q_glFramebufferRenderbuffer(GLenum, GLenum, GLenum, GLuint);
 #define glGenRenderbuffers(...) (q_sync("glGenRenderbuffers"), glGenRenderbuffers(__VA_ARGS__))
 #define glGenTextures(...) (q_sync("glGenTextures"), glGenTextures(__VA_ARGS__))
 #define glGenBuffers(...) (q_sync("glGenBuffers"), glGenBuffers(__VA_ARGS__))
-#define glTexImage2D(...) (q_sync("glTexImage2D"), glTexImage2D(__VA_ARGS__))
+#define glTexImage2D q_glTexImage2D         // pixels copied into the queue when they fit (qgl.c tex_queue)
 // In-place updates too: called directly, it lands in whatever texture the render thread bound last (G13 path)
-#define glTexSubImage2D(...) (q_sync("glTexSubImage2D"), glTexSubImage2D(__VA_ARGS__))
+#define glTexSubImage2D q_glTexSubImage2D
 #define glCompressedTexImage2D(...) (q_sync("glCompressedTexImage2D"), glCompressedTexImage2D(__VA_ARGS__))
 #define glReadPixels(...) (q_sync("glReadPixels"), glReadPixels(__VA_ARGS__))
 #define glCheckFramebufferStatus(...) (q_sync("glCheckFramebufferStatus"), glCheckFramebufferStatus(__VA_ARGS__))
