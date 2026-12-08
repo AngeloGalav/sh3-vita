@@ -360,6 +360,7 @@ if TARGET == "sh3":
         0x6635da: "nat_crt_cifmod",   # _CIfmod: x87 ST(1)=x, ST(0)=y -> ST(0)=fmod(x,y) (CRT __cintrindisp2 uses fxam/xlat + .text jump table)
         0x5e6040: "nat_cfg_fog",      # Options > Configuration "Resolution" row -> "Fog" (fog quality), src/host/sh3_texq_menu.c
         0x5e62a0: "nat_cfg_texq",     # Options > Configuration "Screen Mode" row -> "Textures" (texture quality), src/host/sh3_texq_menu.c
+        0x5e3f90: "nat_cfg_fps",      # Options > Configuration "Gamma Correction" row -> "Frame Rate" (sh3_pace.c mode), src/host/sh3_texq_menu.c
         # Widescreen 960x544 (src/host/sh3_widescreen.c, ThirteenAG's SilentHill3.WidescreenFix ported):
         0x5e26d0: "nat_res_list",     # Options "Rendering Resolution" list: sizes for the Vita
         0x682ba0: "nat_ws_gsx",       # 2D x -> pixels: interface in a centred 4:3 area, stretched calls full width
@@ -384,6 +385,7 @@ if TARGET == "sh3":
         0x5f2fc0: "nat_pause_copy",   # pause screen: the copied scene's extent in its texture
         0x402b60: "nat_res_init",     # 3D scene size at boot (src/host/sh3_widescreen.c)
         0x402e00: "nat_res_set",      # 3D scene size, boot and Options
+        0x41b2c0: "nat_frame_pace",   # the game's frame limiter: two display refreshes per frame (src/host/sh3_pace.c)
         0x41e200: "nat_hosp_filter",  # scene filter: fewer taps in 31:197 and 32:208 (src/host/sh3_hospfilter.c)
         # Hot math of the static runtime (console profile 2026-11-14), src/host/sh3_natives.c; the originals
         # stay as F_xxx_orig for SH3_NATVERIFY=1:

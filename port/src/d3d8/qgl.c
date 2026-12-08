@@ -667,12 +667,15 @@ void q_glTexSubImage2D(GLenum target, GLint level, GLint x, GLint y, GLsizei w, 
 // 30 fps lock (Vita, default on; SH3_FPS=60 turns it off): the game draws as fast as it can and
 // alternates between 60 and 20-30 fps. Present waits until two vertical blanks have passed since the
 // previous one, so with vsync every frame stays on screen for two refreshes; a frame that took longer
-// is not delayed further.
+// is not delayed further. SH3: off while Options > Frame Rate is "Uncapped" (src/host/sh3_pace.c).
 static void fps_cap(void) {
 #ifdef __vita__
     static int on = -1; static unsigned last;
     if (on < 0) { const char *e = getenv("SH3_FPS"); on = !(e && atoi(e) >= 60); rt_log("[q] frame cap: %s\n", on ? "30 fps" : "off"); }
     if (!on) return;
+#ifdef SH3_PORT
+    { int pace_uncapped(void); if (pace_uncapped()) { last = sceDisplayGetVcount(); return; } }
+#endif
     unsigned target = last + 2;
     while ((int)(sceDisplayGetVcount() - target) < 0) sceDisplayWaitVblankStart();
     last = sceDisplayGetVcount();

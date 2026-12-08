@@ -24,6 +24,8 @@ int fogq_get(void);
 void fogq_set(int q);
 int bg_get(void);
 void bg_set(int wide);
+int pace_get(void);
+void pace_set(int m);
 
 #define SEL_ITEM    0xbcc178u   // selected row id
 #define INPUT_STATE 0xbcc17cu   // 1 confirm, 5 right, 6 left
@@ -33,6 +35,7 @@ void bg_set(int wide);
 
 static const char *const Q_VALUES[] = {"\\hLow", "\\hMedium", "\\hHigh"};
 static const char *const BG_VALUES[] = {"\\h4:3", "\\h16:9"};
+static const char *const FPS_VALUES[] = {"\\h30 Smooth", "\\h30 Exact", "\\hUncapped"};
 typedef struct {
     uint32_t id, msg, help;             // row id; label and help messages
     int (*get)(void);
@@ -62,6 +65,14 @@ static Row g_row_bg = {0x1a, 0x8f, 0x92, bg_get, bg_set, "backgrounds", {
     {"Qualit\xe4t der Lens Flare Effekte einstellen", "Hintergruende", "Format der Hintergruende"},
     {"Imposta Qualit\xe0 Lensflare", "Sfondi", "Formato degli sfondi"},
     {"La Calidad de Lensflare fija", "Fondos", "Formato de los fondos"}}, BG_VALUES, 2, -1};
+// The "Gamma Correction" row (FUN_005e3f90 opened the PC gamma screen; the gamma stays as saved): the frame pacing
+// mode (pace_get/pace_set in sh3_pace.c). Labels fit the original messages' room (0x8d/0x8e, all five languages).
+static Row g_row_fps = {0x19, 0x8d, 0x8e, pace_get, pace_set, "framerate", {
+    {"Adjust Brightness", "Frame Rate", "Set frame pacing"},
+    {"Ajuster luminosit\xe9", "Images/sec", "Cadence d'image"},
+    {"Helligkeit einstellen", "Bildrate", "Bildrate einstellen"},
+    {"Aggiusta Luminosit\xe0", "Frame Rate", "Imposta frame rate"},
+    {"Ajuste el Brillo", "Fotogramas", "Ritmo de imagen"}}, FPS_VALUES, 3, -1};
 
 // ---- persistence: sh3port.ini (game folder, or the SH3_SAVE_DIR overlay) ----
 static int ini_value(const char *key) {   // 0..2, -1 when absent
@@ -80,15 +91,17 @@ int texq_ini_value(void) { return ini_value("textures"); }   // called once by t
 int fogq_ini_value(void) { int q = ini_value("fog"); return q <= 2 ? q : -1; }        // called once by fogq_get before the env default
 int bg_ini_value(void) { return ini_value("backgrounds"); }
 int res_ini_value(void) { return ini_value("resolution"); }   // index in RES (sh3_widescreen.c)
+int framerate_ini_value(void) { return ini_value("framerate"); }   // called once by sh3_pace.c
 static void ini_save(const char *key, int q) {   // the other keys keep their saved values
-    static const char *const KEYS[] = {"textures", "fog", "backgrounds", "resolution"};
-    int v[4];
+    static const char *const KEYS[] = {"textures", "fog", "backgrounds", "resolution", "framerate"};
+    enum { NK = sizeof KEYS / sizeof *KEYS };
+    int v[NK];
     char path[700];
-    for (int i = 0; i < 4; i++) v[i] = strcmp(KEYS[i], key) ? ini_value(KEYS[i]) : q;
+    for (int i = 0; i < NK; i++) v[i] = strcmp(KEYS[i], key) ? ini_value(KEYS[i]) : q;
     w32_host_path_w("sh3port.ini", path, sizeof path);
     FILE *f = fopen(path, "wb");
     if (!f) { rt_log("[options] cannot write %s\n", path); return; }
-    for (int i = 0; i < 4; i++) if (v[i] >= 0) fprintf(f, "%s=%d\n", KEYS[i], v[i]);
+    for (int i = 0; i < NK; i++) if (v[i] >= 0) fprintf(f, "%s=%d\n", KEYS[i], v[i]);
     fclose(f);
     rt_log("[options] saved %s=%d to %s\n", key, q, path);
 }
@@ -199,6 +212,7 @@ static void row_frame(CPU *c, Row *r) {
 }
 void nat_cfg_texq(CPU *c) { row_frame(c, &g_row_tex); }   // FUN_005e62a0 replacement
 void nat_cfg_fog(CPU *c) { row_frame(c, &g_row_fog); }    // FUN_005e6040 replacement
+void nat_cfg_fps(CPU *c) { row_frame(c, &g_row_fps); }    // FUN_005e3f90 replacement (Gamma Correction row)
 void F_005e40f0_orig(CPU *c);
 void nat_cfg_onoff(CPU *c) {   // FUN_005e40f0 wrapper: rows 0x1a and 0x1b (row id in esi)
     if (c->esi == 0x1a) row_frame(c, &g_row_bg);
