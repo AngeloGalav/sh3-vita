@@ -19,6 +19,9 @@
 // CreateDevice/Reset and at the game's own mode setters, so disp.ini and the Options resolution
 // row cannot change it (the row is locked to the same size in the d3d8/win32 shims).
 #include "rt.h"
+#include "d3d8/d3d8.h"
+#include <stdio.h>
+#include <stdlib.h>
 
 void plat_drawable_size(int *w, int *h);
 
@@ -113,7 +116,12 @@ static const uint32_t full_width_calls[] = {
 // height (notes and pictures stop at the 4:3 height, so they keep the centred area). The map
 // then spans the screen at every zoom level; its content stretches horizontally with the
 // parchment, like the full-screen backdrops already do.
+// The menu backdrops (title, content warning, load/save) have the parchment's size too, so the
+// map is told apart by the game's mode (0xbcc660: 9 map, 1 title, 18 load/save). They keep the
+// centred 4:3 area unless the player picks 16:9 (Options > Configuration > Backgrounds).
 #define MAP_PAGE_LIST 0xbb65c0u
+#define GAME_MODE     0xbcc660u
+#define MODE_MAP      9u
 static const uint32_t sprite_draw_calls[] = { 0x4dc954, 0x4dc979, 0x4dc99e, 0x4dc9c3 };
 
 // The sprite drawer keeps the sprite in esi: corners at +0xC..+0x12 (int16, 1/16 units around
@@ -139,6 +147,14 @@ static int map_parchment(CPU *c) {
     return x0 <= -4096 + 64 && x1 >= 4096 - 64 && y0 <= -3584 - 64 && y1 >= 3584 + 64;
 }
 
+// 0 = 4:3 (default), 1 = 16:9 (stretched); sh3port.ini, Options > Configuration (sh3_texq_menu.c)
+static volatile int g_bg_wide = -1;
+int bg_get(void) {
+    if (g_bg_wide < 0) { int bg_ini_value(void); g_bg_wide = bg_ini_value() == 1; }
+    return g_bg_wide;
+}
+void bg_set(int wide) { g_bg_wide = wide != 0; }
+
 void nat_ws_gsx(CPU *c) {
     HOSTFN;
     uint32_t from = R32(c->esp);
@@ -146,8 +162,9 @@ void nat_ws_gsx(CPU *c) {
     int full = 0;
     for (unsigned i = 0; i < sizeof full_width_calls / sizeof *full_width_calls; i++)
         full |= from == full_width_calls[i];
-    full |= R32(MAP_PAGE_LIST) != 0;
-    if (!full)
+    int map = R32(GAME_MODE) == MODE_MAP;
+    full |= map && R32(MAP_PAGE_LIST) != 0;
+    if (!full && (map || bg_get()))
         for (unsigned i = 0; i < sizeof sprite_draw_calls / sizeof *sprite_draw_calls; i++)
             if (from == sprite_draw_calls[i]) { full = map_parchment(c); break; }
     double a = ws_aspect();
@@ -155,6 +172,81 @@ void nat_ws_gsx(CPU *c) {
     double left = full ? 256.0 : 192.0 * a, scale = full ? 1.0 / 512.0 : 1.0 / (384.0 * a);
     FPUSH(w * ((double)x * rt_f32(R32(0x68e6e0)) - rt_f32(R32(0x68e6dc)) + left) * scale);
     c->esp += 4;   // ret (cdecl: the caller pops the argument)
+}
+
+// ---- the 3D scene's size ----
+// The game draws the 3D scene into its own textures ([0x72bfd0] x [0x72bfd4]) and stretches them over the screen. It
+// sets 512x512 twice at boot (FUN_00402b60 from 0x402a21, FUN_00402e00 from 0x5eef34), and its Options row "Rendering
+// Resolution" offers PC sizes (FUN_005e26d0 fills the list) that it saves in disp.ini, which the port does not read.
+// The list is the port's own here, the choice is kept in sh3port.ini and put back at boot.
+static const uint16_t RES[][2] = {{512, 512}, {640, 368}, {720, 408}, {848, 480}, {960, 544}};
+#define RES_N       5
+#define RES_DEFAULT 2
+static int res_saved(void) {
+    int res_ini_value(void);
+    int q = res_ini_value();
+    const char *e = getenv("SH3_RES");
+    unsigned w, h;
+    if (e && sscanf(e, "%ux%u", &w, &h) == 2)
+        for (int i = 0; i < RES_N; i++) if (RES[i][0] == w && RES[i][1] == h) return i;
+    return q >= 0 && q < RES_N ? q : RES_DEFAULT;
+}
+extern void F_00402b60_orig(CPU *c);
+void nat_res_init(CPU *c) {     // (w, h): sets the size, before the textures are made
+    HOSTFN;
+    int i = res_saved();
+    W32(c->esp + 4, RES[i][0]); W32(c->esp + 8, RES[i][1]);
+    rt_log("[res] 3D scene %ux%u\n", RES[i][0], RES[i][1]);
+    F_00402b60_orig(c);
+}
+extern void F_00402e00_orig(CPU *c);
+void nat_res_set(CPU *c) {      // (w, h): changes the size and makes the textures again
+    HOSTFN;
+    uint32_t ret = R32(c->esp), w = R32(c->esp + 4), h = R32(c->esp + 8);
+    if (ret == 0x5eef39u) {     // boot
+        int i = res_saved();
+        W32(c->esp + 4, RES[i][0]); W32(c->esp + 8, RES[i][1]);
+    } else {
+        void res_ini_save(int q);
+        for (int i = 0; i < RES_N; i++) if (RES[i][0] == w && RES[i][1] == h && i != res_saved()) res_ini_save(i);
+        rt_log("[res] 3D scene %ux%u (chosen)\n", w, h);
+    }
+    F_00402e00_orig(c);
+}
+// FUN_005f2fc0 keeps a copy of the scene for the pause screen (texture [0xbcc71c], drawn with u, v up to [0xbcc728],
+// [0xbcc72c] = 1). D3DX rounds the texture up to powers of two, so for other sizes the copy fills only a part of it.
+extern void F_005f2fc0_orig(CPU *c);
+void nat_pause_copy(CPU *c) {
+    HOSTFN;
+    F_005f2fc0_orig(c);
+    uint32_t r = c->eax;
+    Texture *t = R32(0xbcc71cu) ? com_get_kind(R32(0xbcc71cu), K_TEXTURE) : NULL;
+    uint32_t w = R32(0x72bfd0u), h = R32(0x72bfd4u);
+    if (t && w && h && w <= t->w && h <= t->h) {
+        W32(0xbcc728u, rt_u32f((float)w / (float)t->w));
+        W32(0xbcc72cu, rt_u32f((float)h / (float)t->h));
+    }
+    c->eax = r;
+}
+// FUN_005e26d0 (list object in edi: [0] array of {w, h, 0}, [4] count, [8..] applied, [0x14..] selected, [0x20] index)
+void nat_res_list(CPU *c) {
+    HOSTFN;
+    uint32_t o = c->edi, sp = c->esp;
+    if (R32(o)) rt_guest_call(c, 0x662832, 1, R32(o));             // free
+    uint32_t a = rt_guest_call(c, 0x662f9b, 1, RES_N * 12);        // malloc
+    W32(o, a);
+    mb[o + 0x24] = 0;
+    W32(o + 4, a ? RES_N : 0);
+    int sel = 0;
+    for (int i = 0; a && i < RES_N; i++) {
+        W32(a + 12u * (unsigned)i, RES[i][0]); W32(a + 12u * (unsigned)i + 4, RES[i][1]); W32(a + 12u * (unsigned)i + 8, 0);
+        if (RES[i][0] == R32(o + 8) && RES[i][1] == R32(o + 0xc)) sel = i;
+    }
+    W32(o + 0x20, (uint32_t)sel);
+    if (a) for (unsigned k = 0; k < 12; k += 4) W32(o + 0x14 + k, R32(a + 12u * (unsigned)sel + k));
+    mb[0xbcc19au] = a != 0;                                        // the row can be selected
+    c->edi = o;
+    c->esp = sp + 4;   // ret
 }
 
 // The cave 0x401ed8, called from 0x5f1d15 in place of `fstp [ecx-0x18]; fld st(0)`: the low-health

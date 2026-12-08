@@ -361,6 +361,7 @@ if TARGET == "sh3":
         0x5e6040: "nat_cfg_fog",      # Options > Configuration "Resolution" row -> "Fog" (fog quality), src/host/sh3_texq_menu.c
         0x5e62a0: "nat_cfg_texq",     # Options > Configuration "Screen Mode" row -> "Textures" (texture quality), src/host/sh3_texq_menu.c
         # Widescreen 960x544 (src/host/sh3_widescreen.c, ThirteenAG's SilentHill3.WidescreenFix ported):
+        0x5e26d0: "nat_res_list",     # Options "Rendering Resolution" list: sizes for the Vita
         0x682ba0: "nat_ws_gsx",       # 2D x -> pixels: interface in a centred 4:3 area, stretched calls full width
         0x401ed8: "nat_ws_health",    # cave (nop padding, ret-patched): low-health cross kept in the 4:3 area
     }
@@ -379,6 +380,10 @@ if TARGET == "sh3":
         0x43abc0: "nat_ws_scaley",    # vertical camera scale: cutscenes lose height instead of width
         0x5e3380: "nat_opt_page_lr",  # Options input poll: pad L/R raise the page states 7/8
         0x5ef950: "nat_cfg_lens",     # settings getter: "lensflare_ztest" -> 1, the game's own flare-probe bypass (src/host/sh3_lensflare.c)
+        0x5e40f0: "nat_cfg_onoff",    # Options > Configuration rows 0x1a/0x1b: "Lensflare Quality" -> "Backgrounds" (src/host/sh3_texq_menu.c)
+        0x5f2fc0: "nat_pause_copy",   # pause screen: the copied scene's extent in its texture
+        0x402b60: "nat_res_init",     # 3D scene size at boot (src/host/sh3_widescreen.c)
+        0x402e00: "nat_res_set",      # 3D scene size, boot and Options
         0x41e200: "nat_hosp_filter",  # scene filter: fewer taps in 31:197 and 32:208 (src/host/sh3_hospfilter.c)
         # Hot math of the static runtime (console profile 2026-11-14), src/host/sh3_natives.c; the originals
         # stay as F_xxx_orig for SH3_NATVERIFY=1:

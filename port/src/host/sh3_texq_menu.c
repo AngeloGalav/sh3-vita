@@ -22,6 +22,8 @@ int texq_get(void);
 void texq_set(int q);
 int fogq_get(void);
 void fogq_set(int q);
+int bg_get(void);
+void bg_set(int wide);
 
 #define SEL_ITEM    0xbcc178u   // selected row id
 #define INPUT_STATE 0xbcc17cu   // 1 confirm, 5 right, 6 left
@@ -29,29 +31,37 @@ void fogq_set(int q);
 #define ROW_CHANGED 0xbcc1dcu   // bit per row: pending != applied
 #define MSG_BANK    0xb577f0u
 
-static const char *const VALUES[3] = {"\\hLow", "\\hMedium", "\\hHigh"};
-static uint32_t g_vals[3];
+static const char *const Q_VALUES[] = {"\\hLow", "\\hMedium", "\\hHigh"};
+static const char *const BG_VALUES[] = {"\\h4:3", "\\h16:9"};
 typedef struct {
-    uint32_t id, msg;                   // row id; label message (the help line is the next one)
+    uint32_t id, msg, help;             // row id; label and help messages
     int (*get)(void);
     void (*set)(int);
     const char *key;                    // sh3port.ini
     struct { const char *orig, *label, *help; } l[5];   // per language; `orig` is the help text in the game's bank
-    int pending;
-    uint32_t last_ms;
+    const char *const *values;
+    int nvalues, pending;
+    uint32_t last_ms, gvals[3];         // gvals: guest copies of values
 } Row;
-static Row g_row_tex = {0x17, 0x8b, texq_get, texq_set, "textures", {
+static Row g_row_tex = {0x17, 0x8b, 0x8c, texq_get, texq_set, "textures", {
     {"Set Full / Windowed Screen", "Textures", "Set texture quality"},
     {"Regler plein ecran/fenetre", "Textures", "Qualite des textures"},
     {"Vollbild/ Fensterdarstellung ", "Texturen", "Texturqualitaet"},
     {"Imposta Schermo Intero / Finestra", "Texture", "Qualita delle texture"},
-    {"Ponga la Pantalla Llena / Ventana", "Texturas", "Calidad de texturas"}}, -1, 0};
-static Row g_row_fog = {0x16, 0x89, fogq_get, fogq_set, "fog", {
+    {"Ponga la Pantalla Llena / Ventana", "Texturas", "Calidad de texturas"}}, Q_VALUES, 3, -1};
+static Row g_row_fog = {0x16, 0x89, 0x8a, fogq_get, fogq_set, "fog", {
     {"Adjust Display Area", "Fog", "Set fog quality"},
     {"Ajuster l'aire d'affichage", "Brouillard", "Qualite du brouillard"},
     {"Bildschirm zentrieren", "Nebel", "Nebelqualitaet"},
     {"Regola la Dimensione dello Schermo", "Nebbia", "Qualita della nebbia"},
-    {"Ajuste la Zona del Despliegue", "Niebla", "Calidad de la niebla"}}, -1, 0};
+    {"Ajuste la Zona del Despliegue", "Niebla", "Calidad de la niebla"}}, Q_VALUES, 3, -1};
+// The "Lensflare Quality" row (its setting is the probe switch that sh3_lensflare.c answers): the shape of the menu backdrops.
+static Row g_row_bg = {0x1a, 0x8f, 0x92, bg_get, bg_set, "backgrounds", {
+    {"Set Lensflare Quality", "Backgrounds", "Set background shape"},
+    {"Regler la qualit\xe9 de la lentille", "Fonds d'ecran", "Format des fonds d'ecran"},
+    {"Qualit\xe4t der Lens Flare Effekte einstellen", "Hintergruende", "Format der Hintergruende"},
+    {"Imposta Qualit\xe0 Lensflare", "Sfondi", "Formato degli sfondi"},
+    {"La Calidad de Lensflare fija", "Fondos", "Formato de los fondos"}}, BG_VALUES, 2, -1};
 
 // ---- persistence: sh3port.ini (game folder, or the SH3_SAVE_DIR overlay) ----
 static int ini_value(const char *key) {   // 0..2, -1 when absent
@@ -64,22 +74,25 @@ static int ini_value(const char *key) {   // 0..2, -1 when absent
     while (fgets(line, sizeof line, f))
         if (!strncmp(line, key, n) && line[n] == '=') q = line[n + 1] - '0';
     fclose(f);
-    return q >= 0 && q <= 2 ? q : -1;
+    return q >= 0 && q <= 9 ? q : -1;
 }
 int texq_ini_value(void) { return ini_value("textures"); }   // called once by texq_get before the env default
-int fogq_ini_value(void) { return ini_value("fog"); }        // called once by fogq_get before the env default
-static void ini_save(const char *key, int q) {   // the other key keeps its saved value
+int fogq_ini_value(void) { int q = ini_value("fog"); return q <= 2 ? q : -1; }        // called once by fogq_get before the env default
+int bg_ini_value(void) { return ini_value("backgrounds"); }
+int res_ini_value(void) { return ini_value("resolution"); }   // index in RES (sh3_widescreen.c)
+static void ini_save(const char *key, int q) {   // the other keys keep their saved values
+    static const char *const KEYS[] = {"textures", "fog", "backgrounds", "resolution"};
+    int v[4];
     char path[700];
-    int t = ini_value("textures"), g = ini_value("fog");
-    if (!strcmp(key, "fog")) g = q; else t = q;
+    for (int i = 0; i < 4; i++) v[i] = strcmp(KEYS[i], key) ? ini_value(KEYS[i]) : q;
     w32_host_path_w("sh3port.ini", path, sizeof path);
     FILE *f = fopen(path, "wb");
     if (!f) { rt_log("[options] cannot write %s\n", path); return; }
-    if (t >= 0) fprintf(f, "textures=%d\n", t);
-    if (g >= 0) fprintf(f, "fog=%d\n", g);
+    for (int i = 0; i < 4; i++) if (v[i] >= 0) fprintf(f, "%s=%d\n", KEYS[i], v[i]);
     fclose(f);
-    rt_log("[options] saved textures=%d fog=%d to %s\n", t, g, path);
+    rt_log("[options] saved %s=%d to %s\n", key, q, path);
 }
+void res_ini_save(int q) { ini_save("resolution", q); }
 
 // ---- message bank relabel ----
 static void enc(uint8_t *d, const char *s) {   // option-bank text: header 00 80, ASCII - 0x20, space 0, end ff ff
@@ -101,10 +114,10 @@ static void relabel(Row *r) {
     uint8_t *bank = g_mem + MSG_BANK;
     uint16_t n;
     memcpy(&n, bank, 2);
-    if (n <= 0x8c || n > 400) return;
+    if (n <= r->msg + 3 || n > 400) return;
     uint16_t o_l, o_h;
     memcpy(&o_l, bank + 2 + 2 * r->msg, 2);
-    memcpy(&o_h, bank + 4 + 2 * r->msg, 2);
+    memcpy(&o_h, bank + 2 + 2 * r->help, 2);
     uint8_t *ml = bank + 2u * o_l, *mh = bank + 2u * o_h;
     for (unsigned i = 0; i < 5; i++) {
         if (!msg_is(mh, r->l[i].orig)) continue;
@@ -126,15 +139,16 @@ static void row_frame(CPU *c, Row *r) {
     uint32_t ret_sp = c->esp, y = r->id * 25 - 454;
     c->esp -= 0x80;                       // scratch: two 32-byte text extents + the 16-byte arrow box
     uint32_t ext = c->esp, box = c->esp + 0x60;
-    if (!g_vals[0]) for (int i = 0; i < 3; i++) g_vals[i] = gstrdup(VALUES[i]);
+    int nv = r->nvalues;
+    if (!r->gvals[0]) for (int i = 0; i < nv; i++) r->gvals[i] = gstrdup(r->values[i]);
     uint32_t now = SDL_GetTicks();
     if (r->pending < 0 || now - r->last_ms > 250) r->pending = r->get();   // page (re)entered: show the applied value
     r->last_ms = now;
     relabel(r);
     mb[ROW_ENABLED + r->id] = 1;
     int w[3], wmax = 0;
-    for (int i = 0; i < 3; i++) {
-        uint32_t gl = call(c, 0x5ff8a0, 1, g_vals[i], 0, 0, 0, 0);
+    for (int i = 0; i < nv; i++) {
+        uint32_t gl = call(c, 0x5ff8a0, 1, r->gvals[i], 0, 0, 0, 0);
         call(c, 0x5f9da0, 2, ext, gl, 0, 0, 0);
         w[i] = (int32_t)R32(ext);
         if (w[i] > wmax) wmax = w[i];
@@ -154,7 +168,7 @@ static void row_frame(CPU *c, Row *r) {
             if (q != r->get()) { r->set(q); ini_save(r->key, q); }
         } else if (st == 5 || st == 6) {
             call(c, 0x46cd50, 3, 5, 0x3f800000u, 0, 0, 0);
-            q = st == 5 ? (q + 1) % 3 : (q + 2) % 3;
+            q = st == 5 ? (q + 1) % nv : (q + nv - 1) % nv;
         }
         memset(mb + box, 0, 0x10);
         W16(box + 2, (uint16_t)((y - 240) * 16));
@@ -169,19 +183,24 @@ static void row_frame(CPU *c, Row *r) {
     int state = (int)call(c, 0x5e3660, 0, 0, 0, 0, 0, 0);
     int x = (wmax - w[q]) / 2;
     if (state == 5) {
-        c->eax = 6; call(c, 0x5e3c60, 3, g_vals[q], (uint32_t)(x + 0x130), y + 2, 0, 0);
-        c->eax = 5; call(c, 0x5e3c60, 3, g_vals[q], (uint32_t)(x + 0x12c), y - 2, 0, 0);
+        c->eax = 6; call(c, 0x5e3c60, 3, r->gvals[q], (uint32_t)(x + 0x130), y + 2, 0, 0);
+        c->eax = 5; call(c, 0x5e3c60, 3, r->gvals[q], (uint32_t)(x + 0x12c), y - 2, 0, 0);
     } else {
-        c->eax = (uint32_t)state; call(c, 0x5e3c60, 3, g_vals[q], (uint32_t)(x + 0x12e), y, 0, 0);
+        c->eax = (uint32_t)state; call(c, 0x5e3c60, 3, r->gvals[q], (uint32_t)(x + 0x12e), y, 0, 0);
     }
     c->eax = (uint32_t)state; c->ecx = 3; c->edx = r->id;
     call(c, 0x5e3130, 1, r->msg, 0, 0, 0, 0);
     if ((int8_t)mb[SEL_ITEM] == (int8_t)r->id) {
         c->eax = 1; c->ecx = 5; c->edx = r->id;
-        call(c, 0x5e3130, 1, r->msg + 1, 0, 0, 0, 0);
+        call(c, 0x5e3130, 1, r->help, 0, 0, 0, 0);
     }
     r->pending = q;
     c->esp = ret_sp + 4;                  // ret
 }
 void nat_cfg_texq(CPU *c) { row_frame(c, &g_row_tex); }   // FUN_005e62a0 replacement
 void nat_cfg_fog(CPU *c) { row_frame(c, &g_row_fog); }    // FUN_005e6040 replacement
+void F_005e40f0_orig(CPU *c);
+void nat_cfg_onoff(CPU *c) {   // FUN_005e40f0 wrapper: rows 0x1a and 0x1b (row id in esi)
+    if (c->esi == 0x1a) row_frame(c, &g_row_bg);
+    else F_005e40f0_orig(c);
+}

@@ -122,6 +122,13 @@ size the long runs of fog and particle sprites are drawn at; everything else kee
 
 Its speed on a Vita is not measured. `SH3_FOG_HALF=0|2|4` (full, half, quarter) wins over the saved choice.
 
+**Options → Configuration → Rendering Resolution** is the size the 3D scene is drawn at before it is stretched over
+the screen: 512x512 (the PC game's default), 640x368, **720x408** (default), 848x480 or 960x544 (native). Saved in
+`sh3port.ini`. The bigger sizes cost GPU time and video memory; not measured on a Vita.
+
+**Options → Configuration → Backgrounds** (the PC "Lensflare Quality" row): the title, warning and load/save
+backdrops in their own **4:3** (default), or stretched to 16:9. The map always fills the screen.
+
 ## Status
 
 What works and what is open, by milestone:
@@ -163,6 +170,7 @@ are what the code does with the variable unset.
 | `SH3_MV_TEX=phy` / `SH3_MV_APPUTIL=0` / `SH4_CDRAM_KEEP_MB=N` | Vita, MP4 playback: decoder frame memory in phycont instead of cdram / skip `sceAppUtilInit` / cdram left free for the decoder (default 32 MB). Defaults are the console-tested setup. |
 | `SH3_MV_PRIO=0xA0` | Vita, MP4 playback: base priority of the sceAvPlayer threads (a thread priority, 0-255). |
 | `SH3_NO_CREDITS=1` | Skips the port's credits page before the content warning (scripted runs). |
+| `SH3_RES=WxH` | Forces one of the rendering resolutions over `sh3port.ini`. |
 | `SH3_FPS=60` | Vita: turns the 30 fps cap off (the game then swings between 60 and 20–30 fps). |
 | `SH4_INTERP=1` | Vita: turns on the frame interpolation inherited from SH4 (adds blended frames; off for SH3 because it undid the 30 fps cap). |
 | `SH3_NATVERIFY=1` | Runs the recompiled originals of the native math functions too and logs any mismatch (`[nat]`). |
