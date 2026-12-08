@@ -8,7 +8,7 @@
 <p align="center">
   <img alt="Platform: PS Vita" src="https://img.shields.io/badge/platform-PS%20Vita-2f5da8?style=flat-square">
   <a href="LICENSE"><img alt="License: GPLv3" src="https://img.shields.io/badge/license-GPLv3-5b7083?style=flat-square"></a>
-  <img alt="Status: early console tests" src="https://img.shields.io/badge/console-early%20tests-c98a2b?style=flat-square">
+  <img alt="Version 0.1.0 pre-release" src="https://img.shields.io/badge/version-0.1.0%20pre--release-c98a2b?style=flat-square">
 </p>
 
 sh3-vita runs Silent Hill 3 from the PC version's own data. Unlike [sh2-vita](https://github.com/AngeloGalav/sh2-vita), which is a native port that rebuilds Silent Hill 2 as native code on the Vita's CPU and GPU, this is a static recompilation: a recompiler translates the game's `sh3.exe` (x86) to C, and a Win32 / Direct3D 8 / DirectInput / DirectSound compatibility layer runs it over [vitaGL](https://github.com/Rinnegatamante/vitaGL) on the Vita. It is built on [sh4vita](https://github.com/vallfrr/sh4vita) by vallfrr, the Silent Hill 4 port that came first, and uses [sh3-nx](https://github.com/cutarev/sh3-nx) by cutarev as its rendering reference.
@@ -16,23 +16,25 @@ sh3-vita runs Silent Hill 3 from the PC version's own data. Unlike [sh2-vita](ht
 **sh3-vita contains no game data.** You need your own copy of the 2003 PC game.
 
 > [!WARNING]
-> This is a development snapshot, not a finished release. It has been played on a real PS Vita through the opening and the first areas only. See [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md) before trying it.
+> Version 0.1.0 is a pre-release. All of the game's visual effects are drawn, but performance still has to be improved: depending on the area the game runs between 20 and 30 fps. It has been played on a real PS Vita through the opening and the first areas. See [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md) before trying it.
 
 ## What it does
 
-On a real PS Vita (November 2026, extended memory budget, `libshacccg.suprx` installed):
+On a real PS Vita (December 2026, extended memory budget, `libshacccg.suprx` installed):
 
 - Boots through the Konami logo, the port's credits page and the content warning, then plays the opening movie at 30 fps with picture and sound from a converted `op.mp4` (see Install; about 20 fps from the original `op.000`) and reaches the title menu (New Game / Load / Options, no Exit)
 - New Game: the intro at Lakeside Amusement Park and the first areas, with music, cutscene audio and in-game sound effects (footsteps, doors, items)
 - The Vita button layout below
 - Saving and loading a game
-- Renders at the Vita's native 960x544 in widescreen, with the frame rate capped at 30 fps
-- A "Textures" option (Low / Medium / High) and the Options pages switchable with L / R
+- All of the game's effects: lens flares and light halos, the flashlight's spotlight, fog and particles, the hospital's screen filter, fades
+- Widescreen on the Vita's 960x544 screen, the map filling the whole screen
+- 30 fps by default, with a smooth pacing that keeps motion steady when a frame runs late; 20 fps in the heaviest spots, or uncapped if you prefer
+- An in-game options menu for the Vita (Options → Configuration, pages switchable with L / R): Frame Rate, Rendering Resolution, Textures, Fog and Backgrounds, all saved between sessions (see [Options](#options))
 
 ## Known issues
 
-- Lens flares and light halos are missing in version 0.0.2. They are fixed in the source, but a light behind a wall may now keep its flare.
-- Performance can still be improved: depending on the area the game runs between 20 and 30 fps.
+- Performance is the main work ahead: depending on the area the game runs between 20 and 30 fps.
+- A light behind a wall may keep its lens flare (the game's flare visibility test is skipped).
 
 More detail, and what has not been tested yet: [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md).
 
@@ -55,15 +57,21 @@ Checked on a real Vita. These are the game's own pad defaults, rearranged for th
 
 ## Install
 
-There is no pre-built VPK: you build it on your PC from your own copy of the game. You need:
+You need:
 
 - a PS Vita with custom firmware, VitaShell, and `ur0:data/libshacccg.suprx` (the system's shader compiler, which the port compiles its shaders with; this project neither supplies nor links to it)
 - the 2003 PC release of Silent Hill 3: `sh3.exe` (SHA-256 `8ff8f74806f55843b9bc277508b17c8926999f292c65dbe7949325087d460918`) and its `data` folder. Other builds are not supported
-- on your PC: Docker, Python 3, [Ghidra](https://ghidra-sre.org/) 12.x with JDK 21 (once, to list the exe's functions), and ffmpeg/ffprobe for the movies
+- for the movies (recommended) and for building the VPK yourself: Python 3 and ffmpeg/ffprobe on your PC
 
-### 1. Build the VPK
+### 1. Install the VPK
 
-From the repository root:
+1. Download `sh3.vpk` from the [latest release](https://github.com/AngeloGalav/sh3-vita/releases), copy it to the Vita (for example to `ux0:data/` with VitaShell's FTP) and install it from VitaShell.
+2. Copy `sh3.exe` and the `data` folder from your game to `ux0:data/sh3-vita/` on the Vita. If either is missing, the port shows a "GAME FILES NOT FOUND" screen.
+3. Launch the game. The first minutes stutter more than later runs: the shaders are compiled on the console the first time each one is needed.
+
+#### Or build it yourself
+
+You also need Docker and [Ghidra](https://ghidra-sre.org/) 12.x with JDK 21 (once, to list the exe's functions). From the repository root:
 
 1. List the executable's functions with Ghidra (once; a few minutes):
    `"$GHIDRA_INSTALL_DIR/support/analyzeHeadless" /tmp/sh3-ghidra sh3 -import <your sh3.exe> -scriptPath re/ghidra -postScript ExportFunctions.java re/out/functions-sh3.json -deleteProject`
@@ -72,8 +80,7 @@ From the repository root:
    It checks every site against the original bytes and adds the one extra function the patches call to `functions-sh3.json`. Run it on an unpatched copy.
 3. Generate the C code from the patched copy: `python3 recomp/x86rec.py --target sh3` (reads `game/sh3.exe` and `re/out/functions-sh3.json`, writes `port/gen-sh3/`; a minute or two).
 4. Build the package: `docker/build-vita.sh`. The first run builds the Vita SDK image (5–10 minutes); the result is `build/sh3.vpk` (title ID `SILH00003`).
-5. Copy `build/sh3.vpk` to the Vita (for example to `ux0:data/` with VitaShell's FTP) and install it from VitaShell.
-6. Copy `sh3.exe` and the `data` folder from your game to `ux0:data/sh3-vita/` on the Vita. If either is missing, the port shows a "GAME FILES NOT FOUND" screen.
+5. Install `build/sh3.vpk` and copy the game files as above.
 
 `game/`, `re/out/` and `port/gen-sh3/` are derived from the game: they are ignored by Git and must never be shared.
 
@@ -95,9 +102,20 @@ With FTP on the console (VitaShell: SELECT once its SELECT button is set to FTP,
 
 The game renders at the Vita's native 960x544 (a port of ThirteenAG's SilentHill3.WidescreenFix, GPL-3.0, following sh3-nx's approach): gameplay is Hor+, the interface stays in a centred 4:3 area. The pad's L and R change the Options pages.
 
-**Options → Configuration → Textures**, reached from the title menu, selects the
-texture storage quality. It replaces the PC "Screen Mode" row in the Western
-menus (the CJK menus keep the original label).
+**Options → Configuration**, reached from the title menu, has the port's own settings in place of the PC rows that mean nothing on a Vita. Every choice is applied when you confirm and saved in `sh3port.ini` in the game folder (`ux0:data/sh3-vita/` on the Vita). The Western menus show the new labels; the Japanese, Korean and Chinese menus keep the original ones.
+
+| Row | Choices (default in bold) | Replaces the PC row |
+|---|---|---|
+| Fog | Low / **Medium** / High | Resolution |
+| Textures | Low / **Medium** / High | Screen Mode |
+| Rendering Resolution | 512x512 / 640x368 / **720x408** / 848x480 / 960x544 | (the PC list of sizes) |
+| Frame Rate | **30 Smooth** / 30 Exact / Uncapped | Gamma Correction |
+| Backgrounds | **4:3** / 16:9 | Lensflare Quality |
+| Real-Time Shadow | the game's own row | |
+
+Each one in detail:
+
+**Textures** selects the texture storage quality.
 
 | Setting | Meaning |
 |---|---|
@@ -105,14 +123,10 @@ menus (the CJK menus keep the original label).
 | **Medium** (default) | RGB565 only for fully opaque textures, RGBA8 otherwise. |
 | High | RGBA8 everywhere. |
 
-The choice is applied when you confirm and is saved as `textures=0|1|2` in
-`sh3port.ini` in the game folder (`ux0:data/sh3-vita/` on the Vita). It has been
-looked at on the PC with the Vita texture path emulated; its VRAM and speed cost
-on a Vita is not measured.
+Saved as `textures=0|1|2`. Its VRAM and speed cost on a Vita is not measured.
 
-**Options → Configuration → Fog** (the PC "Resolution" row; the port has the single 960x544 mode) selects the
-size the long runs of fog and particle sprites are drawn at; everything else keeps its size. Saved as
-`fog=0|1|2` in `sh3port.ini`. The CJK menus keep the original label.
+**Fog** selects the size the long runs of fog and particle sprites are drawn at; everything else keeps its size.
+Saved as `fog=0|1|2`.
 
 | Setting | Meaning |
 |---|---|
@@ -122,15 +136,14 @@ size the long runs of fog and particle sprites are drawn at; everything else kee
 
 Its speed on a Vita is not measured. `SH3_FOG_HALF=0|2|4` (full, half, quarter) wins over the saved choice.
 
-**Options → Configuration → Rendering Resolution** is the size the 3D scene is drawn at before it is stretched over
+**Rendering Resolution** is the size the 3D scene is drawn at before it is stretched over
 the screen: 512x512 (the PC game's default), 640x368, **720x408** (default), 848x480 or 960x544 (native). Saved in
 `sh3port.ini`. The bigger sizes cost GPU time and video memory; not measured on a Vita.
 
-**Options → Configuration → Backgrounds** (the PC "Lensflare Quality" row): the title, warning and load/save
+**Backgrounds**: the title, warning and load/save
 backdrops in their own **4:3** (default), or stretched to 16:9. The map always fills the screen.
 
-**Options → Configuration → Frame Rate** (the PC "Gamma Correction" row; the gamma stays as saved), saved in
-`sh3port.ini`: **30 Smooth** (default) waits for two display refreshes per frame, three while the scene cannot keep
+**Frame Rate** (the gamma stays as it was saved): **30 Smooth** (default) waits for two display refreshes per frame, three while the scene cannot keep
 up, and moves every frame by the time it is shown, so a late frame is a small hitch, not a back-and-forth jolt;
 heavy rooms may run slightly slower than real time. **30 Exact** counts the real time instead (cutscenes stay exactly
 on the clock, but movement and effects jolt back and forth under 30 fps). **Uncapped** is the game's own limiter
@@ -138,17 +151,13 @@ without the 30 fps cap: up to 60 fps where the Vita keeps up. Not measured on a 
 
 ## Status
 
-What works and what is open, by milestone:
+Version 0.1.0, played on a real PS Vita (December 2026) through the opening and the first areas:
 
-- **J0** target tooling: see `docs/PORTAGE-SH3-2026-11-11.md` §9–§11
-- **J1** SIMD outside the CRI codec: done, differential test green
-- **J2** linked startup to the first room: works on the Linux host
-- **J3** data formats: complete (`docs/DATA-FORMATS-SH3.md`); `tools/j3_check_all.py` re-checks every format against the documented counts
-- **J4** Direct3D 8 on Vita: census done (`docs/J4-D3D8-CENSUS.md`), translator not started
-- **J5** native decoders: ADX/AIX/AFS decoders and the `.000` demangler in `port/src/codec/` are bit-exact against the J3 tools on the host. The runtime uses only the demangler; the audio decoders are not wired in
-- **Vita build**: played on a real PS Vita (November 2026) through the opening and the first areas, widescreen 960x544, 30 fps cap. It needs the extended memory budget (set in the package) and `libshacccg.suprx`. Open problems: [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md)
+- **Working on the console:** boot, credits and content warning, the opening movie (30 fps from MP4), the title menu, New Game, the first areas, saving and loading, the Vita controls, music, cutscene audio and sound effects, widescreen, the options menu, and all of the game's visual effects.
+- **Performance:** 30 fps in lighter areas, 20 fps in the heaviest ones (35–47 ms of game code per frame). Making the game faster is the next priority.
+- **Not confirmed yet:** the other movies and the endings, anything past the first areas, long sessions, and the video memory cost of the bigger texture and rendering sizes.
 
-Not confirmed: the other movies and endings, anything past the first areas, long sessions, texture VRAM cost of the Textures settings on a Vita.
+It needs the extended memory budget (set in the package) and `libshacccg.suprx`. Open problems: [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md).
 
 ## Building and working on it
 
@@ -179,7 +188,7 @@ are what the code does with the variable unset.
 | `SH3_NO_CREDITS=1` | Skips the port's credits page before the content warning (scripted runs). |
 | `SH3_PACE=0\|1\|2\|3` | Wins over Options → Frame Rate: 0 the game's own limiter with the 30 fps cap (the older builds), 1 30 Smooth, 2 30 Exact, 3 Uncapped. |
 | `SH3_RES=WxH` | Forces one of the rendering resolutions over `sh3port.ini`. |
-| `SH3_FPS=60` | Vita: turns the 30 fps cap off (the game then swings between 60 and 20–30 fps). |
+| `SH3_FPS=60` | Vita, with `SH3_PACE=0` only: turns the old 30 fps cap off. Options → Frame Rate → Uncapped does this from the menu. |
 | `SH4_INTERP=1` | Vita: turns on the frame interpolation inherited from SH4 (adds blended frames; off for SH3 because it undid the 30 fps cap). |
 | `SH3_NATVERIFY=1` | Runs the recompiled originals of the native math functions too and logs any mismatch (`[nat]`). |
 | `SH3_TEXSUB=0` | Goes back to a full `glTexImage2D` for every texture upload. Default for SH3: in-place `glTexSubImage2D` when storage of the same size and format exists. |

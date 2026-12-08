@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.1.0 — pre-release (2026-12-08)
+
+All of the game's visual effects are drawn on the PS Vita, and the port has its own
+options menu. Played on a real Vita through the opening and the first areas.
+Performance is the next priority: 30 fps in lighter areas, 20 in the heaviest.
+
+- **Effects:** lens flares and light halos are drawn on the console (the game's flare
+  visibility test is skipped, so a light behind a wall may keep its flare); fades no
+  longer slide or tear; the inventory's status picture is no longer black; the map
+  fills the screen.
+- **Options → Configuration**, all saved in `sh3port.ini`:
+  - **Frame Rate** (replaces Gamma Correction): 30 Smooth (default), 30 Exact or
+    Uncapped. The game now waits for whole display refreshes instead of fighting
+    the port's 30 fps cap, which removes the periodic 50 ms waits and the 20 fps lock
+    after a single slow frame; 30 Smooth also stops motion jolting back and forth
+    when frames run late.
+  - **Rendering Resolution**: the size the 3D scene is drawn at, 512x512 to
+    960x544 (720x408 by default); the pause screen's frozen scene follows it.
+  - **Textures** and **Fog**: Low / Medium / High.
+  - **Backgrounds** (replaces Lensflare Quality): menu backdrops in 4:3 or 16:9.
+- **Speed:** texture uploads go through the render queue instead of waiting, fog and
+  particles are drawn at half size, shaders compile in the background, a lighter
+  screen filter in two heavy hospital rooms, and the D3DX math functions skip their
+  CPU check.
+- Credits page before the content warning, drawn in the warning screen's letters.
+- Issue templates for bug reports and suggestions.
+
+## 0.0.2 — pre-release (2026-11-17)
+
+- The map shows Heather's arrow and the page arrows again.
+- No more dark square over Heather's flashlight (the flare's visibility point had an
+  undefined size on the Vita); lens flares themselves were still missing.
+
 ## 0.0.1 — development snapshot (2026-11-13)
 
 First tagged state of the Silent Hill 3 port, spun off from the SH4 Vita port
