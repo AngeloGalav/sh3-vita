@@ -40,7 +40,7 @@ typedef struct Prog {
     unsigned stage_types;   // distinguish shader hashes from fixed-function state
     GLuint prog;
     GLint c, flip, vp, pc, tf, fogc, fogp, aref, s[MAX_STAGES];
-    uint32_t vsc_gen, psc_gen, sig[10];   // last values sent (GL uniforms = program state)
+    uint32_t vsc_gen, psc_gen, sig[11];   // last values sent (GL uniforms = program state)
     int sent;   // 0: nothing sent yet
     struct Prog *next;
 } Prog;
@@ -1507,10 +1507,14 @@ static void draw_impl(Device *d, uint32_t prim, uint32_t first, uint32_t nverts,
         }
     }
     {   // GL uniforms belong to the program: only what changed since its last draw is resent
-        uint32_t sig[10] = {d->rs[60], d->rs[34], d->rs[36], d->rs[37], d->rs[38], d->rs[24] & 255, d->vp.x, d->vp.y, d->vp.w, d->vp.h};
+        // Pre-transformed, point-sampled: the game redraws a frame's copy with corners at 0..W, so every pixel centre falls on
+        // the line between two texels. Divided by a power of two that is exact; by 720 or 960 it rounds to either side, and the
+        // fades, which redraw their own copy every frame, slid and tore. D3D's rule (left/top edge included) as a 1/32 px shift.
+        uint32_t edge = !vs && (fvf & 0xe) == 4 && d->tex[0] && d->tss[0][16] == 1;
+        uint32_t sig[11] = {d->rs[60], d->rs[34], d->rs[36], d->rs[37], d->rs[38], d->rs[24] & 255, d->vp.x, d->vp.y, d->vp.w, d->vp.h, edge};
         if (!p->sent || memcmp(sig, p->sig, sizeof sig)) {
             if (uniform_valid(p->flip)) glUniform4f(p->flip, -1.0f, 0, 0, 0);
-            if (uniform_valid(p->vp)) glUniform4f(p->vp, (float)d->vp.x, (float)d->vp.y, (float)d->vp.w, (float)d->vp.h);
+            if (uniform_valid(p->vp)) glUniform4f(p->vp, (float)d->vp.x + (edge ? 1.0f / 32 : 0.0f), (float)d->vp.y + (edge ? 1.0f / 32 : 0.0f), (float)d->vp.w, (float)d->vp.h);
             set_color4(p->tf, d->rs[60]);
             set_color4(p->fogc, d->rs[34]);
             if (uniform_valid(p->fogp)) glUniform4f(p->fogp, rt_f32(d->rs[36]), rt_f32(d->rs[37]), rt_f32(d->rs[38]), 0);
@@ -1698,6 +1702,12 @@ typedef struct { Surface *src, *dst; } RbArg;
 static void rb_cb(void *a) {
     RbArg *r = a;
     uint8_t *tmp = malloc((size_t)r->src->w * r->src->h * 4);
+#ifdef __vita__
+    // vitaGL's glReadPixels waits for the GPU only when the framebuffer read is the one being drawn to, and bind_read reads
+    // through another one: the inventory's status picture (64x64, drawn then read at once) came back black. Same fix as Silent
+    // Hill 3 Enhanced Edition (matfsouza, see THIRD_PARTY_NOTICES.md). Not for the 1x1 probe: it would wait every frame.
+    if (r->src->w * r->src->h > 1) { q_sync("readback"); glFinish(); }
+#endif
     bind_read(r->src);
     glReadPixels(0, 0, (GLsizei)r->src->w, (GLsizei)r->src->h, GL_RGBA, GL_UNSIGNED_BYTE, tmp);
     from_rgba(r->dst->fmt, tmp, g_mem + r->dst->mem, r->src->w * r->src->h);
@@ -2018,6 +2028,9 @@ void gfx_present(Device *d) {
             q_report(n);
 #endif
             prep_report(n);
+#ifdef SH3_PORT
+            { void pace_report(void); pace_report(); }
+#endif
             { static unsigned pr, ps_; rt_log("[addhalf] per frame: %.1f reduced runs, %.0f sprites\n", (st_addh_runs - pr) / n, (st_addh_sprites - ps_) / n); pr = st_addh_runs; ps_ = st_addh_sprites; }
         }
         n_long = 0; ms_max = 0;
