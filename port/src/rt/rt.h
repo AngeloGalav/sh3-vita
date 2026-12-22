@@ -62,6 +62,7 @@ void rt_log(const char *fmt, ...);
 void rt_log_flush(void);
 void rt_cpu_profile_init(void);
 int rt_cpu_profile_thread(const char *label);
+void rt_off_game_core(void);   // Vita: keeps the calling thread on cores 1-2
 void rt_cpu_profile_report(double frames);
 _Noreturn void rt_fatal(const char *fmt, ...);
 void rt_trace_import(const char *name);

@@ -20,6 +20,15 @@ static int cpu_enabled(void) {
     return __atomic_load_n(&enabled,__ATOMIC_ACQUIRE)>0;
 }
 
+// The game thread is pinned to core 0 and is what limits the heavy scenes. Threads left unpinned (the game's own
+// helpers, the audio mixer) were seen running there too: keep them on cores 1 and 2. SH3_CORES=0: old placement.
+void rt_off_game_core(void) {
+    const char *e=getenv("SH3_CORES");
+    if (e && !atoi(e)) return;
+    int r=sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(),SCE_KERNEL_CPU_MASK_USER_1|SCE_KERNEL_CPU_MASK_USER_2);
+    if (r<0) rt_log("[cores] thread %x: affinity refused %x\n",sceKernelGetThreadId(),(unsigned)r);
+}
+
 int rt_cpu_profile_thread(const char *label) {
     int mode=__atomic_load_n(&enabled,__ATOMIC_ACQUIRE);
     if (mode<0) return 0; // the environment file has not been read yet
@@ -82,6 +91,7 @@ void rt_cpu_profile_report(double frames) {
 }
 #else
 void rt_cpu_profile_init(void) {}
+void rt_off_game_core(void) {}
 int rt_cpu_profile_thread(const char *label) { (void)label;return 1; }
 void rt_cpu_profile_report(double frames) { (void)frames; }
 #endif

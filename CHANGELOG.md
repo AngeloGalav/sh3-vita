@@ -3,7 +3,7 @@
 ## Unreleased
 
 - Flashlight shadows, collision, particles and some C runtime functions run as native
-  code.
+  code; the audio and helper threads stay off the game thread's core.
 
 ## 0.1.0 — pre-release (2026-12-08)
 

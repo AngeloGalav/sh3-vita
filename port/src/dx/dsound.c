@@ -71,6 +71,8 @@ static void mix(void *ud, Uint8 *stream, int len) {
     (void)ud;
     static int registered;
     if (!registered) registered=rt_cpu_profile_thread("audio");
+    static int placed;
+    if (!placed) { placed = 1; rt_off_game_core(); }
     int n = len / 4;
     if (len <= 0) return;
     float *acc = mix_acc;

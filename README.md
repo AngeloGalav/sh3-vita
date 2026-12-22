@@ -192,6 +192,7 @@ are what the code does with the variable unset.
 | `SH4_INTERP=1` | Vita: turns on the frame interpolation inherited from SH4 (adds blended frames; off for SH3 because it undid the 30 fps cap). |
 | `SH3_NATVERIFY=1` | Runs the recompiled originals of the native functions too and logs any mismatch (`[nat]`, `[natcheck]`). |
 | `SH3_PERFNAT=0` | Runs the recompiled originals of the shadow, collision, particle and C runtime functions instead of the native ones. |
+| `SH3_CORES=0` | Vita: lets the audio and helper threads run on the game thread's core again. |
 | `SH3_TEXSUB=0` | Goes back to a full `glTexImage2D` for every texture upload. Default for SH3: in-place `glTexSubImage2D` when storage of the same size and format exists. |
 | `SH3_CUBE=0` | Binds the spotlight cube-map stage as NULL, as before 2026-11-13: the warm cone of light on walls and characters disappears. Default: cube maps bound. |
 | `SH3_TEXQ=0\|1\|2` | Forces the texture quality (Low / Medium / High) over `sh3port.ini`. |

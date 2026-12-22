@@ -453,6 +453,7 @@ Thread *w32_thread_of_cpu(const CPU *c) {   // NULL for the main thread
 }
 static int thread_main(void *p) {
     rt_cpu_profile_thread("guest");
+    rt_off_game_core();
     Thread *t = p;
     HOSTFN;
     W32(t->c->fs_base + 0x24, t->tid);
