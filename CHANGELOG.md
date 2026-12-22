@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Flashlight shadows, collision, particles and some C runtime functions run as native
+  code.
+
 ## 0.1.0 — pre-release (2026-12-08)
 
 All of the game's visual effects are drawn on the PS Vita, and the port has its own

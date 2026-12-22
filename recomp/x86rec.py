@@ -395,6 +395,19 @@ if TARGET == "sh3":
         0x648491: "nat_d3dx_vec4xform",  # D3DXVec4Transform
         0x648432: "nat_d3dx_vec3normal", # D3DXVec3TransformNormal
         0x64856f: "nat_d3dx_vec3norm",   # D3DXVec3Normalize (the game's rsqrt table at 0x726820)
+        # Game and CRT functions of the heavy scenes (src/host/sh3_perfnat.c, from matfsouza's Enhanced Edition):
+        0x6634a0: "nat_floor",           # CRT floor
+        0x667a7f: "nat_getptd",          # CRT __getptd
+        0x66405e: "nat_rand",            # CRT rand
+        0x663a30: "nat_qsort",           # CRT qsort
+        0x48c290: "nat_clip_near",       # segment against the near plane
+        0x48c4e0: "nat_push_quad",       # quad appended to the polygon buffer
+        0x4f3300: "nat_seg_quad",        # segment against quad (collision)
+        0x48e140: "nat_shadow_volume",   # flashlight shadow volume of a strip
+        0x48f040: "nat_shadow_strip",    # flashlight shadow of a ground strip
+        0x60bfa0: "nat_prand",           # random float of the particles
+        0x475fb0: "nat_particle_fade",   # per-particle fade
+        0x478150: "nat_fx_list_add",     # effect list entry
     }
 
 

@@ -190,7 +190,8 @@ are what the code does with the variable unset.
 | `SH3_RES=WxH` | Forces one of the rendering resolutions over `sh3port.ini`. |
 | `SH3_FPS=60` | Vita, with `SH3_PACE=0` only: turns the old 30 fps cap off. Options → Frame Rate → Uncapped does this from the menu. |
 | `SH4_INTERP=1` | Vita: turns on the frame interpolation inherited from SH4 (adds blended frames; off for SH3 because it undid the 30 fps cap). |
-| `SH3_NATVERIFY=1` | Runs the recompiled originals of the native math functions too and logs any mismatch (`[nat]`). |
+| `SH3_NATVERIFY=1` | Runs the recompiled originals of the native functions too and logs any mismatch (`[nat]`, `[natcheck]`). |
+| `SH3_PERFNAT=0` | Runs the recompiled originals of the shadow, collision, particle and C runtime functions instead of the native ones. |
 | `SH3_TEXSUB=0` | Goes back to a full `glTexImage2D` for every texture upload. Default for SH3: in-place `glTexSubImage2D` when storage of the same size and format exists. |
 | `SH3_CUBE=0` | Binds the spotlight cube-map stage as NULL, as before 2026-11-13: the warm cone of light on walls and characters disappears. Default: cube maps bound. |
 | `SH3_TEXQ=0\|1\|2` | Forces the texture quality (Low / Medium / High) over `sh3port.ini`. |
@@ -211,7 +212,7 @@ The in-game credits page lists the first four:
 - [vitaGL](https://github.com/Rinnegatamante/vitaGL) by Rinnegatamante, the OpenGL layer the port draws with (and vitaShaRK, its shader compiler bridge)
 - [SilentHill3.WidescreenFix](https://github.com/ThirteenAG/WidescreenFixesPack) by ThirteenAG, ported for the widescreen
 - [sh3vita](https://github.com/vallfrr/sh3vita) by vallfrr (lens flare switch, hospital filter)
-- Silent Hill 3 Enhanced Edition for PS Vita by matfsouza: https://github.com/matfsouza/sh3vita (queued texture uploads, half-resolution fog, background shader compilation)
+- Silent Hill 3 Enhanced Edition for PS Vita by matfsouza: https://github.com/matfsouza/sh3vita (queued texture uploads, half-resolution fog, background shader compilation, native versions of the shadow, collision and particle code)
 - [sh2-vita](https://github.com/AngeloGalav/sh2-vita) by AngeloGalav, the [VitaSDK](https://vitasdk.org/) team and [pl_mpeg](https://github.com/phoboslab/pl_mpeg) by Dominic Szablewski
 
 AI-assisted port by [AngeloGalav](https://github.com/AngeloGalav). Third-party code compiled into the port is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), with texts in [LICENSES/](LICENSES/).
