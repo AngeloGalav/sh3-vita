@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Frame Rate** has three new values, each with its own description: Locked 30/20 (30, or a steady 20 in heavy scenes; back to
+  30 about a second after the scene fits again, instead of 2 to 9 seconds),
+  Unlocked 30 (up to 30, never held at 20) and Unlocked 60 (up to 60, never held). They replace 30 Smooth, 30 Exact and Uncapped.
 - Flashlight shadows, collision, particles and some C runtime functions run as native
   code; the audio and helper threads stay off the game thread's core.
 

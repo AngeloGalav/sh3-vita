@@ -35,7 +35,7 @@ void pace_set(int m);
 
 static const char *const Q_VALUES[] = {"\\hLow", "\\hMedium", "\\hHigh"};
 static const char *const BG_VALUES[] = {"\\h4:3", "\\h16:9"};
-static const char *const FPS_VALUES[] = {"\\h30 Smooth", "\\h30 Exact", "\\hUncapped"};
+static const char *const FPS_VALUES[] = {"\\hLocked 30/20", "\\hUnlocked 30", "\\hUnlocked 60"};
 typedef struct {
     uint32_t id, msg, help;             // row id; label and help messages
     int (*get)(void);
@@ -45,6 +45,8 @@ typedef struct {
     const char *const *values;
     int nvalues, pending;
     uint32_t last_ms, gvals[3];         // gvals: guest copies of values
+    const char *const (*vhelp)[3];      // per language, one help text per value (draw_help); NULL: l[].help
+    int logged;                         // vhelp rows: relabelled once in the log
 } Row;
 static Row g_row_tex = {0x17, 0x8b, 0x8c, texq_get, texq_set, "textures", {
     {"Set Full / Windowed Screen", "Textures", "Set texture quality"},
@@ -65,6 +67,12 @@ static Row g_row_bg = {0x1a, 0x8f, 0x92, bg_get, bg_set, "backgrounds", {
     {"Qualit\xe4t der Lens Flare Effekte einstellen", "Hintergruende", "Format der Hintergruende"},
     {"Imposta Qualit\xe0 Lensflare", "Sfondi", "Formato degli sfondi"},
     {"La Calidad de Lensflare fija", "Fondos", "Formato de los fondos"}}, BG_VALUES, 2, -1};
+static const char *const FPS_HELP[5][3] = {
+    {"30 fps, or a steady 20 in heavy areas", "Up to 30 fps, may vary in heavy areas", "Up to 60 fps, varies the most"},
+    {"30 ips, ou 20 stables si la zone est lourde", "Jusqu'a 30 ips, variable si la zone est lourde", "Jusqu'a 60 ips, le plus variable"},
+    {"30 fps, oder stabile 20 in schweren Szenen", "Bis 30 fps, schwankt in schweren Szenen", "Bis 60 fps, schwankt am meisten"},
+    {"30 fps, o 20 fissi nelle zone pesanti", "Fino a 30 fps, variabile nelle zone pesanti", "Fino a 60 fps, il meno stabile"},
+    {"30 fps, o 20 fijos en zonas pesadas", "Hasta 30 fps, variable en zonas pesadas", "Hasta 60 fps, el menos estable"}};
 // The "Gamma Correction" row (FUN_005e3f90 opened the PC gamma screen; the gamma stays as saved): the frame pacing
 // mode (pace_get/pace_set in sh3_pace.c). Labels fit the original messages' room (0x8d/0x8e, all five languages).
 static Row g_row_fps = {0x19, 0x8d, 0x8e, pace_get, pace_set, "framerate", {
@@ -72,7 +80,7 @@ static Row g_row_fps = {0x19, 0x8d, 0x8e, pace_get, pace_set, "framerate", {
     {"Ajuster luminosit\xe9", "Images/sec", "Cadence d'image"},
     {"Helligkeit einstellen", "Bildrate", "Bildrate einstellen"},
     {"Aggiusta Luminosit\xe0", "Frame Rate", "Imposta frame rate"},
-    {"Ajuste el Brillo", "Fotogramas", "Ritmo de imagen"}}, FPS_VALUES, 3, -1};
+    {"Ajuste el Brillo", "Fotogramas", "Ritmo de imagen"}}, FPS_VALUES, 3, -1, 0, {0}, FPS_HELP};
 
 // ---- persistence: sh3port.ini (game folder, or the SH3_SAVE_DIR overlay) ----
 static int ini_value(const char *key) {   // 0..2, -1 when absent
@@ -136,14 +144,34 @@ static void relabel(Row *r) {
         if (!msg_is(mh, r->l[i].orig)) continue;
         size_t room_l = msg_len(ml, 128), room_h = msg_len(mh, 128);
         if (strlen(r->l[i].label) + 2 <= room_l) enc(ml, r->l[i].label);
-        if (strlen(r->l[i].help) + 2 <= room_h) enc(mh, r->l[i].help);
-        rt_log("[options] Configuration row 0x%x relabelled (%s)\n", r->id, r->l[i].label);
+        if (!r->vhelp && strlen(r->l[i].help) + 2 <= room_h) enc(mh, r->l[i].help);
+        if (!r->logged) rt_log("[options] Configuration row 0x%x relabelled (%s)\n", r->id, r->l[i].label);
+        r->logged = r->vhelp != NULL;   // the others stop matching `orig` once rewritten
         return;
     }
 }
 
 static uint32_t call(CPU *c, uint32_t fn, int n, uint32_t a, uint32_t b, uint32_t c3, uint32_t d, uint32_t e) {
     return rt_guest_call(c, fn, n, a, b, c3, d, e);
+}
+
+// Help line of a row with one text per value. The text may be longer than the bank's own message, so it is there only
+// for the draw call (0x5e3130 looks the message up and draws it at once); the bytes it covers are put back.
+static void draw_help(CPU *c, Row *r, int q) {
+    uint8_t *bank = g_mem + MSG_BANK, keep[96];
+    uint16_t n, o;
+    memcpy(&n, bank, 2);
+    uint8_t *mh = NULL;
+    const char *t = NULL;
+    if (r->vhelp && n > r->msg + 3 && n <= 400) {
+        memcpy(&o, bank + 2 + 2 * r->help, 2);
+        mh = bank + 2u * o;
+        for (unsigned i = 0; i < 5 && !t; i++) if (msg_is(mh, r->l[i].orig)) t = r->vhelp[i][q];
+        if (t && strlen(t) + 4 <= sizeof keep) { memcpy(keep, mh, sizeof keep); enc(mh, t); } else t = NULL;
+    }
+    c->eax = 1; c->ecx = 5; c->edx = r->id;
+    call(c, 0x5e3130, 1, r->help, 0, 0, 0, 0);
+    if (t) memcpy(mh, keep, sizeof keep);
 }
 
 // One row: no arguments, returns with ret. Its line is at y = id * 25 - 454, like the game's own rows.
@@ -204,8 +232,7 @@ static void row_frame(CPU *c, Row *r) {
     c->eax = (uint32_t)state; c->ecx = 3; c->edx = r->id;
     call(c, 0x5e3130, 1, r->msg, 0, 0, 0, 0);
     if ((int8_t)mb[SEL_ITEM] == (int8_t)r->id) {
-        c->eax = 1; c->ecx = 5; c->edx = r->id;
-        call(c, 0x5e3130, 1, r->help, 0, 0, 0, 0);
+        draw_help(c, r, q);
     }
     r->pending = q;
     c->esp = ret_sp + 4;                  // ret

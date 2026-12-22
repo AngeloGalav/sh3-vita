@@ -28,7 +28,7 @@ On a real PS Vita (December 2026, extended memory budget, `libshacccg.suprx` ins
 - Saving and loading a game
 - All of the game's effects: lens flares and light halos, the flashlight's spotlight, fog and particles, the hospital's screen filter, fades
 - Widescreen on the Vita's 960x544 screen, the map filling the whole screen
-- 30 fps by default, with a smooth pacing that keeps motion steady when a frame runs late; 20 fps in the heaviest spots, or uncapped if you prefer
+- 30 fps by default, with a smooth pacing that keeps motion steady when a frame runs late; a steady 20 fps in the heaviest spots, or anything between 20 and 30 if you prefer
 - An in-game options menu for the Vita (Options → Configuration, pages switchable with L / R): Frame Rate, Rendering Resolution, Textures, Fog and Backgrounds, all saved between sessions (see [Options](#options))
 
 ## Known issues
@@ -109,7 +109,7 @@ The game renders at the Vita's native 960x544 (a port of ThirteenAG's SilentHill
 | Fog | Low / **Medium** / High | Resolution |
 | Textures | Low / **Medium** / High | Screen Mode |
 | Rendering Resolution | 512x512 / 640x368 / **720x408** / 848x480 / 960x544 | (the PC list of sizes) |
-| Frame Rate | **30 Smooth** / 30 Exact / Uncapped | Gamma Correction |
+| Frame Rate | **Locked 30/20** / Unlocked 30 / Unlocked 60 | Gamma Correction |
 | Backgrounds | **4:3** / 16:9 | Lensflare Quality |
 | Real-Time Shadow | the game's own row | |
 
@@ -143,11 +143,11 @@ the screen: 512x512 (the PC game's default), 640x368, **720x408** (default), 848
 **Backgrounds**: the title, warning and load/save
 backdrops in their own **4:3** (default), or stretched to 16:9. The map always fills the screen.
 
-**Frame Rate** (the gamma stays as it was saved): **30 Smooth** (default) waits for two display refreshes per frame, three while the scene cannot keep
-up, and moves every frame by the time it is shown, so a late frame is a small hitch, not a back-and-forth jolt;
-heavy rooms may run slightly slower than real time. **30 Exact** counts the real time instead (cutscenes stay exactly
-on the clock, but movement and effects jolt back and forth under 30 fps). **Uncapped** is the game's own limiter
-without the 30 fps cap: up to 60 fps where the Vita keeps up. Not measured on a Vita.
+**Frame Rate** (the gamma stays as it was saved): what a scene too heavy for 30 fps does. **Locked 30/20** (default) drops to
+a steady 20 fps and returns to 30 about a second after the scene fits again; motion stays even, and a late frame is a small
+hitch. **Unlocked 30** never holds the game at 20: it runs as fast as the Vita manages, up to 30, at the right speed, but
+movement and effects are less even under 30 fps. **Unlocked 60** is the same without the limit at 30: up to 60 fps in light
+scenes, so the frame rate changes a lot from place to place.
 
 ## Status
 
@@ -186,9 +186,9 @@ are what the code does with the variable unset.
 | `SH3_MV_TEX=phy` / `SH3_MV_APPUTIL=0` / `SH4_CDRAM_KEEP_MB=N` | Vita, MP4 playback: decoder frame memory in phycont instead of cdram / skip `sceAppUtilInit` / cdram left free for the decoder (default 32 MB). Defaults are the console-tested setup. |
 | `SH3_MV_PRIO=0xA0` | Vita, MP4 playback: base priority of the sceAvPlayer threads (a thread priority, 0-255). |
 | `SH3_NO_CREDITS=1` | Skips the port's credits page before the content warning (scripted runs). |
-| `SH3_PACE=0\|1\|2\|3` | Wins over Options → Frame Rate: 0 the game's own limiter with the 30 fps cap (the older builds), 1 30 Smooth, 2 30 Exact, 3 Uncapped. |
+| `SH3_PACE=0\|1\|2\|3` | Wins over Options → Frame Rate: 0 the game's own limiter with the 30 fps cap (the older builds), 1 Locked 30/20, 2 Unlocked 30, 3 Unlocked 60. |
 | `SH3_RES=WxH` | Forces one of the rendering resolutions over `sh3port.ini`. |
-| `SH3_FPS=60` | Vita, with `SH3_PACE=0` only: turns the old 30 fps cap off. Options → Frame Rate → Uncapped does this from the menu. |
+| `SH3_FPS=60` | Vita, with `SH3_PACE=0` only: turns the old 30 fps cap off. Options → Frame Rate → Unlocked 60 does it without the old pacing. |
 | `SH4_INTERP=1` | Vita: turns on the frame interpolation inherited from SH4 (adds blended frames; off for SH3 because it undid the 30 fps cap). |
 | `SH3_NATVERIFY=1` | Runs the recompiled originals of the native functions too and logs any mismatch (`[nat]`, `[natcheck]`). |
 | `SH3_PERFNAT=0` | Runs the recompiled originals of the shadow, collision, particle and C runtime functions instead of the native ones. |
