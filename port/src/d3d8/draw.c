@@ -750,6 +750,11 @@ static Prog *get_prog(Device *d, VShader *vs, uint32_t fvf, PShader *ps) {
 }
 
 // ---------- cibles de rendu ----------
+// Scene-sized render targets. vitaGL keeps the storage of a deleted texture for as long as an FBO holds it, and it puts new
+// storage in main memory when the video memory is full. After a change of the rendering resolution the old targets were
+// therefore never freed and the new ones could stay in main memory, where the GPU draws two to three times slower, until
+// the program was restarted (console log of 22 December 2026).
+void gfx_target_deleted(GLuint ct);
 int g_att_stale;   // incremented when a GL texture/buffer is deleted: GL names may be reused
 #ifdef __vita__
 #define RT_MAX 1024
@@ -796,6 +801,9 @@ static GLuint depth_rb(Surface *s) {
         glGenRenderbuffers(1, &s->rb);
         glBindRenderbuffer(GL_RENDERBUFFER, s->rb);
         glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, (GLsizei)(s->w >> rt_shift(s)), (GLsizei)(s->h >> rt_shift(s)));
+#ifdef __vita__
+        { void gfx_depth_made(Surface *s); gfx_depth_made(s); }
+#endif
     }
     return s->rb;
 }
@@ -807,15 +815,35 @@ static struct { GLuint fbo, tex, rt_fbo; unsigned w, h, rw, rh; int active; } ad
 static GLuint s_target_fbo;   // FBO of the current render target
 static unsigned addh_run;     // sprites in the current run (half size or not), 0 = no run
 void gfx_addhalf_end(void);
+typedef struct { GLuint w, h, fbo, ct, rb; int level; GLuint held; } FboSlot;   // held: the texture the FBO has, even when ct is stale
+static FboSlot pool[32];
+static int npool;
+static struct { GLuint fbo, dt; int dl; GLuint held; } cp[16];                     // the same for copies (gfx_copy_gl)
+static int cp_n;
+void gfx_target_deleted(GLuint ct) {   // before glDeleteTextures: the FBOs that hold it go too
+#ifdef __vita__
+    // vitaGL frees a texture at once when it was not sampled for 4 frames, even if the GPU is still drawing into it.
+    int held = 0;
+    for (int i = 0; i < npool; i++) held |= pool[i].fbo && pool[i].held == ct;
+    for (int i = 0; i < cp_n; i++) held |= cp[i].fbo && cp[i].held == ct;
+    if (held) { q_sync("glFinish"); glFinish(); }
+#endif
+    for (int i = 0; i < npool; i++) if (pool[i].fbo && pool[i].held == ct) {
+        if (s_target_fbo == pool[i].fbo) s_target_fbo = 0;
+        glDeleteFramebuffers(1, &pool[i].fbo);
+        memset(&pool[i], 0, sizeof pool[i]);
+    }
+    for (int i = 0; i < cp_n; i++) if (cp[i].fbo && cp[i].held == ct) {
+        glDeleteFramebuffers(1, &cp[i].fbo);
+        memset(&cp[i], 0, sizeof cp[i]);
+    }
+}
 void gfx_bind_target(Device *d) {
     gfx_addhalf_end();
     int level;
     gl_state_invalidate();   // a target switch is a scene boundary on vitaGL: send the states again
     GLuint ct = color_tex(d->rt, &level);
     // vitaGL fixes the sceGxm target size of an FBO at its first scene: one FBO per target size.
-    typedef struct { GLuint w, h, fbo, ct, rb; int level; } FboSlot;
-    static FboSlot pool[32];
-    static int npool;
     unsigned rsh = rt_shift(d->rt);
     GLuint rw = (d->rt->w >> level) >> rsh, rh = (d->rt->h >> level) >> rsh;
     static int seen;
@@ -825,7 +853,8 @@ void gfx_bind_target(Device *d) {
     for (int i = 0; i < npool && !fs; i++) if (pool[i].w == rw && pool[i].h == rh && pool[i].ct == ct && pool[i].level == level) fs = &pool[i];
     for (int i = 0; i < npool && !fs; i++) if (pool[i].w == rw && pool[i].h == rh && !pool[i].ct) fs = &pool[i];
     if (!fs) {
-        fs = &pool[npool < 32 ? npool++ : 31];
+        for (int i = 0; i < npool && !fs; i++) if (!pool[i].fbo) fs = &pool[i];
+        if (!fs) fs = &pool[npool < 32 ? npool++ : 31];
         if (!fs->fbo) glGenFramebuffers(1, &fs->fbo);
         fs->w = rw; fs->h = rh; fs->ct = fs->rb = 0; fs->level = -1;
         rt_log("[rt] FBO %ux%u (slot %d)\n", rw, rh, (int)(fs - pool));
@@ -838,7 +867,7 @@ void gfx_bind_target(Device *d) {
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, ct, level);
         glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, rb);
         glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT, GL_RENDERBUFFER, rb);
-        fs->ct = ct; fs->level = level; fs->rb = rb;
+        fs->ct = fs->held = ct; fs->level = level; fs->rb = rb;
     }
     static int nchk;
     GLenum st = nchk++ < 24 ? glCheckFramebufferStatus(GL_FRAMEBUFFER) : 0x8CD5;   // the check flushes the GL queue: only at the start
@@ -1470,6 +1499,23 @@ void gfx_draw(Device *d, uint32_t prim, uint32_t first, uint32_t nverts, uint32_
 #endif
     if (dt * 1000 / SDL_GetPerformanceFrequency() > 100) rt_log("[slow] draw %u ms : prim=%u n=%u vs=%08x ps=%x tex0=%ux%u rt=%ux%u\n", (unsigned)(dt * 1000 / SDL_GetPerformanceFrequency()), prim, nverts, d->vs, d->ps, d->tex[0] ? d->tex[0]->w : 0, d->tex[0] ? d->tex[0]->h : 0, d->rt->w, d->rt->h);
 }
+// A pre-transformed quad that copies its texture texel for pixel, with corners on whole pixels (the fades).
+static int rhw_copy(const Device *d, uint32_t fvf, uint32_t prim, uint32_t nverts, const void *indices, const uint8_t *up, uint32_t stride) {
+    if (!up || indices || nverts != 4 || (prim != 5 && prim != 6) || !(fvf & 0xf00)) return 0;
+    uint32_t uv = 16 + (fvf & 0x20 ? 4 : 0) + (fvf & 0x40 ? 4 : 0) + (fvf & 0x80 ? 4 : 0);
+    if (stride < uv + 8) return 0;
+    float a[4], b[4];
+    int moved = 0;
+    memcpy(a, up, 8); memcpy(a + 2, up + uv, 8);
+    for (int i = 0; i < 4; i++) {
+        memcpy(b, up + (size_t)i * stride, 8); memcpy(b + 2, up + (size_t)i * stride + uv, 8);
+        if (b[0] != floorf(b[0]) || b[1] != floorf(b[1])) return 0;
+        if (fabsf((b[0] - a[0]) - (b[2] - a[2]) * (float)d->tex[0]->w) > 0.02f) return 0;
+        if (fabsf((b[1] - a[1]) - (b[3] - a[3]) * (float)d->tex[0]->h) > 0.02f) return 0;
+        moved |= (b[0] != a[0]) | (b[1] != a[1]) << 1;
+    }
+    return moved == 3;
+}
 static void draw_impl(Device *d, uint32_t prim, uint32_t first, uint32_t nverts, uint32_t nprims, const void *indices,
                       int index32, uint32_t min_index, const uint8_t *up, uint32_t up_stride, const uint8_t *const *inl) {
     (void)nprims; (void)min_index;
@@ -1510,11 +1556,14 @@ static void draw_impl(Device *d, uint32_t prim, uint32_t first, uint32_t nverts,
         // Pre-transformed, point-sampled: the game redraws a frame's copy with corners at 0..W, so every pixel centre falls on
         // the line between two texels. Divided by a power of two that is exact; by 720 or 960 it rounds to either side, and the
         // fades, which redraw their own copy every frame, slid and tore. D3D's rule (left/top edge included) as a 1/32 px shift.
+        // Copies at full size (rhw_copy) get half a pixel: the same texel, but sampled in its middle, whatever the GPU's precision.
         uint32_t edge = !vs && (fvf & 0xe) == 4 && d->tex[0] && d->tss[0][16] == 1;
+        if (edge && rhw_copy(d, fvf, prim, nverts, indices, up, up_stride)) edge = 2;
+        float shift = edge == 2 ? 0.5f : edge ? 1.0f / 32 : 0.0f;
         uint32_t sig[11] = {d->rs[60], d->rs[34], d->rs[36], d->rs[37], d->rs[38], d->rs[24] & 255, d->vp.x, d->vp.y, d->vp.w, d->vp.h, edge};
         if (!p->sent || memcmp(sig, p->sig, sizeof sig)) {
             if (uniform_valid(p->flip)) glUniform4f(p->flip, -1.0f, 0, 0, 0);
-            if (uniform_valid(p->vp)) glUniform4f(p->vp, (float)d->vp.x + (edge ? 1.0f / 32 : 0.0f), (float)d->vp.y + (edge ? 1.0f / 32 : 0.0f), (float)d->vp.w, (float)d->vp.h);
+            if (uniform_valid(p->vp)) glUniform4f(p->vp, (float)d->vp.x + shift, (float)d->vp.y + shift, (float)d->vp.w, (float)d->vp.h);
             set_color4(p->tf, d->rs[60]);
             set_color4(p->fogc, d->rs[34]);
             if (uniform_valid(p->fogp)) glUniform4f(p->fogp, rt_f32(d->rs[36]), rt_f32(d->rs[37]), rt_f32(d->rs[38]), 0);
@@ -1738,6 +1787,26 @@ void surf_flush_pending(Surface *dst) {
     d3d_release(&src->com);
 }
 
+// The whole of texture st over the whole viewport of the bound FBO.
+static void gfx_blit_tex(GLuint st) {
+    glDisable(GL_SCISSOR_TEST); glDisable(GL_DEPTH_TEST); glDisable(GL_BLEND); glDisable(GL_CULL_FACE);
+    glDisable(GL_STENCIL_TEST);
+    glColorMask(1, 1, 1, 1);
+    use_prog(g_copy_prog);
+    bind_vbo(0);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, st);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    gfx_sampler_forget(st);
+    gl_state_invalidate();
+    static const float quad[] = {-1, -1, 0, 0, 1, -1, 1, 0, -1, 1, 0, 1, 1, 1, 1, 1};
+    for (int r = 0; r < 16; r++) if (enabled_attrs & (1u << r)) glDisableVertexAttribArray((GLuint)r);
+    enabled_attrs = 1;
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 16, quad);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+}
 // Consumer: per-draw copy of a quad (rects: x1,y1,x2,y2; points: destination, always filled in).
 void gfx_copy_gl(Surface *src, Surface *dst, uint32_t n, const int32_t *rects, const int32_t *points) {
     gfx_addhalf_end();
@@ -1748,8 +1817,7 @@ void gfx_copy_gl(Surface *src, Surface *dst, uint32_t n, const int32_t *rects, c
         int sl, dl;
         GLuint st = color_tex(src, &sl), dt = color_tex(dst, &dl);
         // One FBO per destination: re-attaching a texture of another size recreates the sceGxm target (~2 ms on Vita).
-        static struct { GLuint fbo, dt; int dl; } cp[16];
-        static int cp_n, cp_seen;
+        static int cp_seen;
         if (cp_seen != g_att_stale) { cp_seen = g_att_stale; for (int k = 0; k < cp_n; k++) cp[k].dt = 0; }
         int k = 0;
         while (k < cp_n && !(cp[k].dt == dt && cp[k].dl == dl)) k++;
@@ -1759,7 +1827,7 @@ void gfx_copy_gl(Surface *src, Surface *dst, uint32_t n, const int32_t *rects, c
             if (!cp[k].fbo) glGenFramebuffers(1, &cp[k].fbo);
             glBindFramebuffer(GL_FRAMEBUFFER, cp[k].fbo);
             glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, dt, dl);
-            cp[k].dt = dt; cp[k].dl = dl;
+            cp[k].dt = cp[k].held = dt; cp[k].dl = dl;
         } else glBindFramebuffer(GL_FRAMEBUFFER, cp[k].fbo);
         static int tc = -1;
         if (tc < 0) tc = getenv("SH4_TRACE_COPY") != NULL;
@@ -1789,6 +1857,82 @@ void gfx_copy_gl(Surface *src, Surface *dst, uint32_t n, const int32_t *rects, c
         gfx_bind_target(g_pdev);
     }
 }
+
+#ifdef __vita__
+// Moves scene-sized targets that ended up in main memory to video memory as soon as there is room, picture included.
+#include <psp2/kernel/sysmem.h>
+#define RT_WATCH 24
+static Texture *rt_slow[RT_WATCH];
+static int gl_in_vram(GLuint t) {
+    glBindTexture(GL_TEXTURE_2D, t);
+    q_sync("vglGetTexDataPointer");
+    SceKernelMemBlockInfo info = {.size = sizeof info};
+    void *p = vglGetTexDataPointer(GL_TEXTURE_2D);
+    return !p || sceKernelGetMemBlockInfoByAddr(p, &info) < 0 || info.type == SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_RW;
+}
+void gfx_target_made(Texture *t) {      // t->gl has just got its storage and is bound
+    if (t->w < 512 || t->levels != 1 || rt_shift(t->lv[0]) || gl_in_vram(t->gl)) return;
+    rt_log("[rt] %ux%u target is in main memory (video memory full): moved when there is room\n", t->w, t->h);
+    for (int i = 0; i < RT_WATCH; i++) if (!rt_slow[i]) { rt_slow[i] = t; return; }
+}
+void gfx_target_forget(Texture *t) { for (int i = 0; i < RT_WATCH; i++) if (rt_slow[i] == t) rt_slow[i] = NULL; }
+// Depth buffers: vitaGL makes the storage at the first scene and does not tell where. One made while the video memory was
+// nearly full is made again once there is room.
+static Surface *ds_slow[8], *ds_done;      // ds_done: the last one made again, only once
+void gfx_depth_forget(Surface *s) { if (ds_done == s) ds_done = NULL; for (int i = 0; i < 8; i++) if (ds_slow[i] == s) ds_slow[i] = NULL; }
+void gfx_depth_made(Surface *s) {
+    if (s == ds_done) return;
+    gfx_depth_forget(s);
+    if (s->w < 512 || rt_shift(s) || vglMemFree(VGL_MEM_VRAM) >= s->w * s->h * 10 + (3u << 20)) return;
+    rt_log("[rt] depth %ux%u made with little video memory left: made again when there is room\n", s->w, s->h);
+    for (int i = 0; i < 8; i++) if (!ds_slow[i]) { ds_slow[i] = s; return; }
+}
+static void ds_heal(unsigned frame) {
+    static unsigned again;
+    if ((int)(frame - again) < 0) return;
+    for (int i = 0; i < 8; i++) {
+        Surface *s = ds_slow[i];
+        if (!s || !s->rb) continue;
+        again = frame + 30;
+        if (vglMemFree(VGL_MEM_VRAM) < s->w * s->h * 10 + (3u << 20)) return;
+        glDeleteRenderbuffers(1, &s->rb);   // made again at the next use; every frame starts by clearing it
+        s->rb = 0; ds_slow[i] = NULL; ds_done = s; g_att_stale++;
+        rt_log("[rt] depth %ux%u made again\n", s->w, s->h);
+        return;
+    }
+}
+static void rt_heal(Device *d) {        // between two frames
+    static unsigned frame, again;
+    Texture *t = NULL; int at = 0;
+    if ((int)(++frame - again) < 0) return;
+    for (int i = 0; i < RT_WATCH && !t; i++) if (rt_slow[i] && rt_slow[i]->gl) { t = rt_slow[i]; at = i; }
+    if (!t) { ds_heal(frame); return; }
+    again = frame + 8;                  // vitaGL frees storage 4 frames later
+    if (vglMemFree(VGL_MEM_VRAM) < t->w * t->h * 4 + (256u << 10)) return;
+    GLuint nt;
+    glGenTextures(1, &nt);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, nt);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, (GLsizei)t->w, (GLsizei)t->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    gfx_sampler_forget(nt);
+    if (!gl_in_vram(nt)) { glDeleteTextures(1, &nt); gl_state_invalidate(); again = frame + 60; return; }   // free, but in pieces
+    GLuint old = t->gl, fbo;
+    glGenFramebuffers(1, &fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, nt, 0);
+    glViewport(0, 0, (GLsizei)t->w, (GLsizei)t->h);
+    gfx_blit_tex(old);
+    glDeleteFramebuffers(1, &fbo);
+    gfx_target_deleted(old);
+    gfx_sampler_forget(old);
+    glDeleteTextures(1, &old);
+    t->gl = nt;
+    rt_slow[at] = NULL;
+    g_att_stale++;
+    rt_log("[rt] %ux%u target moved to video memory\n", t->w, t->h);
+    gfx_bind_target(d);
+}
+#endif
 
 #define CP_CHUNK 128
 void surf_copy_rects(Surface *src, uint32_t rects, uint32_t n, Surface *dst, uint32_t points) {
@@ -2107,5 +2251,8 @@ void gfx_present(Device *d) {
     }
     plat_gl_swap();
     g_t_swap += SDL_GetPerformanceCounter() - ts;
+#ifdef __vita__
+    rt_heal(d);
+#endif
     gfx_bind_target(d);
 }

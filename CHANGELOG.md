@@ -7,6 +7,8 @@
   Unlocked 30 (anywhere from 30 to 20) and Unlocked 60 (anywhere from 60 to 20). They replace 30 Smooth, 30 Exact and Uncapped.
 - Every frame now moves by the time it stays on screen, against rubber-banding when the frame rate is under its limit.
 - The game keeps its speed when the graphics side, not the game code, is what makes frames late.
+- Changing the resolution to a lower one no longer leaves the picture buffers in slow memory until a restart.
+- Fades between menus and the game sample their copy in the middle of each pixel, against pixelation above 720x408.
 - Flashlight shadows, collision, particles and some C runtime functions run as native
   code; the audio and helper threads stay off the game thread's core.
 

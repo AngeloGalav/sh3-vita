@@ -465,6 +465,9 @@ GLuint tex_gl(Texture *t) {
 #endif
         if (t->usage & 1)
             { unsigned sh = rt_shift(t->lv[0]); glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, (GLsizei)(t->w >> sh), (GLsizei)(t->h >> sh), 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL); }
+#ifdef __vita__
+        if (t->usage & 1) { void gfx_target_made(Texture *t); gfx_target_made(t); }
+#endif
         if (!(t->usage & 1)) __atomic_fetch_or(&t->dirty, 0xffffffffu, __ATOMIC_RELAXED);
     }
     if (__atomic_load_n(&t->dirty, __ATOMIC_RELAXED) && !(t->usage & 1)) {
@@ -1003,7 +1006,11 @@ void res_free(int kind, void *p) {
     switch (kind) {
     case K_TEXTURE: {
         Texture *t = p;
-        if (t->gl) { gfx_sampler_forget(t->gl); glDeleteTextures(1, &t->gl); g_att_stale++; }
+        extern void gfx_target_deleted(GLuint ct);
+#ifdef __vita__
+        { void gfx_target_forget(Texture *t); gfx_target_forget(t); }
+#endif
+        if (t->gl) { if (t->usage & 1) gfx_target_deleted(t->gl); gfx_sampler_forget(t->gl); glDeleteTextures(1, &t->gl); g_att_stale++; }
         for (uint32_t l = 0; l < t->levels; l++) {
             Surface *s = t->lv[l];
             if (s->mem) g_mem_tex -= fmt_level_size(t->fmt, s->w, s->h);
@@ -1018,8 +1025,11 @@ void res_free(int kind, void *p) {
     case K_SURFACE: {
         Surface *s = p;
         g_att_stale++;
+#ifdef __vita__
+        { void gfx_depth_forget(Surface *s); gfx_depth_forget(s); }
+#endif
         if (s->rb) glDeleteRenderbuffers(1, &s->rb);
-        if (s->fbo_tex) { gfx_sampler_forget(s->fbo_tex); glDeleteTextures(1, &s->fbo_tex); }
+        if (s->fbo_tex) { extern void gfx_target_deleted(GLuint ct); gfx_target_deleted(s->fbo_tex); gfx_sampler_forget(s->fbo_tex); glDeleteTextures(1, &s->fbo_tex); }
         prep_gfree(s->com.guest, s->mem);
         free(s);
         break;
