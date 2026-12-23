@@ -145,9 +145,8 @@ backdrops in their own **4:3** (default), or stretched to 16:9. The map always f
 
 **Frame Rate** (the gamma stays as it was saved): what a scene too heavy for 30 fps does. **Locked 30/20** (default) drops to
 a steady 20 fps and returns to 30 about a second after the scene fits again; motion stays even, and a late frame is a small
-hitch. **Unlocked 30** never holds the game at 20: it runs as fast as the Vita manages, up to 30, at the right speed, but
-movement and effects are less even under 30 fps. **Unlocked 60** is the same without the limit at 30: up to 60 fps in light
-scenes, so the frame rate changes a lot from place to place.
+hitch. **Unlocked 30** runs anywhere from 30 down to 20 fps: single frames last longer when the scene needs it.
+**Unlocked 60** does the same from 60, so the frame rate changes a lot from place to place. In all three every frame moves by the time it stays on screen.
 
 ## Status
 

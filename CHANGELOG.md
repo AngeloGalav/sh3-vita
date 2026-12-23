@@ -4,7 +4,9 @@
 
 - **Frame Rate** has three new values, each with its own description: Locked 30/20 (30, or a steady 20 in heavy scenes; back to
   30 about a second after the scene fits again, instead of 2 to 9 seconds),
-  Unlocked 30 (up to 30, never held at 20) and Unlocked 60 (up to 60, never held). They replace 30 Smooth, 30 Exact and Uncapped.
+  Unlocked 30 (anywhere from 30 to 20) and Unlocked 60 (anywhere from 60 to 20). They replace 30 Smooth, 30 Exact and Uncapped.
+- Every frame now moves by the time it stays on screen, against rubber-banding when the frame rate is under its limit.
+- The game keeps its speed when the graphics side, not the game code, is what makes frames late.
 - Flashlight shadows, collision, particles and some C runtime functions run as native
   code; the audio and helper threads stay off the game thread's core.
 

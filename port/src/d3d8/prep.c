@@ -79,7 +79,12 @@ static void dispatch(uint32_t k, uint32_t *r, uint32_t nw) {
         gfx_clear(pd, r[1], r[2], z, r[4], (int)r[5], r[5] ? (const int32_t *)(r + 6) : NULL);
         break;
     }
-    case R_PRESENT: gfx_present(pd); break;
+    case R_PRESENT:
+#ifdef SH3_PORT
+        { void pace_give(int set, int t); pace_give((int)r[1], (int)r[2]); }
+#endif
+        gfx_present(pd);
+        break;
     case R_COPY: {
         uint32_t n = r[5], hp = r[6];
         const int32_t *rects = (const int32_t *)(r + 7);
@@ -369,8 +374,12 @@ void prep_clear(uint32_t flags, uint32_t color, float z, uint32_t stencil, int n
 }
 
 void prep_present(void) {
-    rec_begin(R_PRESENT, 1);
-    rec_commit(1);
+    uint32_t *r = rec_begin(R_PRESENT, 3);
+    r[1] = r[2] = 0;
+#ifdef SH3_PORT
+    { int pace_take(int *t); int t = 0; r[1] = (uint32_t)pace_take(&t); r[2] = (uint32_t)t; }   // the frame's slot (sh3_pace.c)
+#endif
+    rec_commit(3);
     prep_flush();
     if (g_prep_mode == 1) pump();
     uint32_t pos = cur_pos();

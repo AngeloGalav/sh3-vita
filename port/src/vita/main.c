@@ -167,6 +167,9 @@ void plat_gl_init(void) {
         rt_log("[shader-compiler] optimization O%d, fastmath=1 fastprecision=0 fastint=1\n", level);
     }
     log_free("after vitaGL");
+#ifdef SH3_PORT
+    { void pace_init(void); pace_init(); }
+#endif
     if (getenv("SH4_NOVSYNC")) vglWaitVblankStart(GL_FALSE);   // measurement: without vertical sync wait
 }
 
@@ -355,6 +358,9 @@ static void prep_progress(unsigned done, unsigned total) {
     char label[12];
     snprintf(label, sizeof label, "%u %%", total ? done * 100 / total : 0);
     prep_text(label, 448, 250);
+#ifdef SH3_PORT
+    { void pace_queue(int set, int t); pace_queue(0, 0); }
+#endif
     vglSwapBuffers(GL_FALSE);
     if (done == 10 && getenv("SH4_PREWARM_SHOT")) plat_shot_raw(DATA_DIR "/prewarm.tga");
     glDisableVertexAttribArray(0);
@@ -369,6 +375,9 @@ static int prep_native_state;
 static void prep_native_frame(void) {
     glClearColor(0.02f, 0.02f, 0.025f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
+#ifdef SH3_PORT
+    { void pace_queue(int set, int t); pace_queue(0, 0); }
+#endif
     vglSwapBuffers(GL_TRUE);
 }
 static void prep_native_progress(unsigned done, unsigned total) {

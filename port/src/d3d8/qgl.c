@@ -44,6 +44,13 @@ static unsigned whead, ptail;   // producer's local view
 static volatile unsigned sync_req, fb_pending;
 static SceUID c_sema;
 static volatile unsigned swaps_enq, swaps_done;
+static volatile int swap_set, swap_slot;   // the slot of the present in flight
+#ifdef SH3_PORT
+void pace_queue(int set, int t);           // before every vglSwapBuffers (src/host/sh3_pace.c)
+#define PACE_QUEUE(set, t) pace_queue(set, t)
+#else
+#define PACE_QUEUE(set, t) ((void)(set), (void)(t))
+#endif
 static SceUID g_owner;
 static unsigned inv_gen = 1;   // GL state shadow on the game side (see wrappers): changing the value invalidates it
 // statistiques (µs)
@@ -244,6 +251,7 @@ static void exec_inner(unsigned op, const uint32_t *a) {
         break;
     case OP_SWAP: {
         uint32_t t0 = NOW();
+        PACE_QUEUE(swap_set, swap_slot);
         vglSwapBuffers(GL_FALSE);
         st_swapx += NOW() - t0;
         swaps_done++;
@@ -438,6 +446,7 @@ static void frame_end(void) {
         play(1);
         if (nframe == ipshot) ip_shot('b');
         t1 = NOW();
+        PACE_QUEUE(0, 0);
         vglSwapBuffers(GL_FALSE);
         st_swapx += NOW() - t1;
         st_ip++;
@@ -683,11 +692,16 @@ static void fps_cap(void) {
 }
 
 void q_swap(void) {
-    fps_cap();
-    QENTER(vglSwapBuffers(GL_FALSE));
+    int set = 0, slot = 0;
+#ifdef SH3_PORT
+    { int pace_slot(int *t); set = pace_slot(&slot); }   // paced frame: the display thread holds it until its slot
+#endif
+    if (!set) fps_cap();
+    QENTER(PACE_QUEUE(set, slot); vglSwapBuffers(GL_FALSE));
     uint32_t t0 = NOW();
     while (swaps_enq != swaps_done) sceKernelDelayThread(100);   // at most one present in flight
     st_swapw += NOW() - t0;
+    swap_set = set; swap_slot = slot;       // read by the render thread at the OP_SWAP emitted below
     inv_gen++;
     emit(OP_SWAP, NULL, 0);
     swaps_enq++;

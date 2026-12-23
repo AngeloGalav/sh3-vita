@@ -36,6 +36,9 @@ int plat_message_box(const char *title, const char *text, unsigned type) {
     unsigned frames = 0;
     int test = getenv("SH4_MESSAGE_TEST") != NULL;
     while (sceMsgDialogGetStatus() == SCE_COMMON_DIALOG_STATUS_RUNNING) {
+#ifdef SH3_PORT
+    { void pace_queue(int set, int t); pace_queue(0, 0); }
+#endif
         vglSwapBuffers(GL_TRUE); // updates the common-dialog compositor
         if (test && ++frames == 120) sceMsgDialogClose();
     }
