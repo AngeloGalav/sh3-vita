@@ -386,6 +386,8 @@ if TARGET == "sh3":
         0x402b60: "nat_res_init",     # 3D scene size at boot (src/host/sh3_widescreen.c)
         0x402e00: "nat_res_set",      # 3D scene size, boot and Options
         0x41b2c0: "nat_frame_pace",   # the game's frame limiter: two display refreshes per frame (src/host/sh3_pace.c)
+        0x4a66f0: "nat_anim_advance", # character animation: moved on by the next frame's step (src/host/sh3_anim.c)
+        0x4a79c0: "nat_anim_play",    # the same during a cross-fade between two animations
         0x41e200: "nat_hosp_filter",  # scene filter: fewer taps in 31:197 and 32:208 (src/host/sh3_hospfilter.c)
         # Hot math of the static runtime (console profile 2026-11-14), src/host/sh3_natives.c; the originals
         # stay as F_xxx_orig for SH3_NATVERIFY=1:
