@@ -8,7 +8,7 @@
 <p align="center">
   <img alt="Platform: PS Vita" src="https://img.shields.io/badge/platform-PS%20Vita-2f5da8?style=flat-square">
   <a href="LICENSE"><img alt="License: GPLv3" src="https://img.shields.io/badge/license-GPLv3-5b7083?style=flat-square"></a>
-  <img alt="Version 0.2.0 pre-release" src="https://img.shields.io/badge/version-0.2.0%20pre--release-c98a2b?style=flat-square">
+  <img alt="Version 0.2.0" src="https://img.shields.io/badge/version-0.2.0-c98a2b?style=flat-square">
 </p>
 
 sh3-vita runs Silent Hill 3 from the PC version's own data. Unlike [sh2-vita](https://github.com/AngeloGalav/sh2-vita), which is a native port that rebuilds Silent Hill 2 as native code on the Vita's CPU and GPU, this is a static recompilation: a recompiler translates the game's `sh3.exe` (x86) to C, and a Win32 / Direct3D 8 / DirectInput / DirectSound compatibility layer runs it over [vitaGL](https://github.com/Rinnegatamante/vitaGL) on the Vita. It is built on [sh4vita](https://github.com/vallfrr/sh4vita) by vallfrr, the Silent Hill 4 port that came first, and uses [sh3-nx](https://github.com/cutarev/sh3-nx) by cutarev as its rendering reference.
@@ -16,7 +16,7 @@ sh3-vita runs Silent Hill 3 from the PC version's own data. Unlike [sh2-vita](ht
 **sh3-vita contains no game data.** You need your own copy of the 2003 PC game.
 
 > [!WARNING]
-> Version 0.2.0 is a pre-release. All of the game's visual effects are drawn, but the heaviest areas still run below 30 fps, down to about 20. It has been played on a real PS Vita through the opening and the first areas. See [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md) before trying it.
+> Version 0.2.0 is still experimental. All of the game's visual effects are drawn, but the heaviest areas still run below 30 fps, down to about 20. It has been played on a real PS Vita through the opening and the first areas. See [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md) before trying it.
 
 ## What it does
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 — pre-release (2026-12-26)
+## 0.2.0 (2026-12-26)
 
 Performance and smooth motion: the game runs at 30 fps in most of the places played on
 a real Vita, and it stays at its right speed when it cannot.
