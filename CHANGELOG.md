@@ -1,13 +1,16 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 — pre-release (2026-12-26)
+
+Performance and smooth motion: the game runs at 30 fps in most of the places played on
+a real Vita, and it stays at its right speed when it cannot.
 
 - **Frame Rate** has three new values, each with its own description: Locked 30/20 (30, or a steady 20 in heavy scenes; back to
   30 about a second after the scene fits again, instead of 2 to 9 seconds),
   Unlocked 30 (anywhere from 30 to 20) and Unlocked 60 (anywhere from 60 to 20). They replace 30 Smooth, 30 Exact and Uncapped.
 - Every frame now moves by the time it stays on screen, against rubber-banding when the frame rate is under its limit.
-- Character animation moves by the time of its own frame, not the one before: no more jitter in Heather's run between 20 and
-  30 fps, when the rest of the picture is smooth.
+- Character animation moves by the time of its own frame, not the one before: less jitter in Heather's run between 20 and
+  30 fps. Some is still visible on the Vita.
 - The game keeps its speed when the graphics side, not the game code, is what makes frames late.
 - Changing the resolution to a lower one no longer leaves the picture buffers in slow memory until a restart.
 - Fades between menus and the game sample their copy in the middle of each pixel, against pixelation above 720x408.

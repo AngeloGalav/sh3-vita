@@ -8,7 +8,7 @@
 <p align="center">
   <img alt="Platform: PS Vita" src="https://img.shields.io/badge/platform-PS%20Vita-2f5da8?style=flat-square">
   <a href="LICENSE"><img alt="License: GPLv3" src="https://img.shields.io/badge/license-GPLv3-5b7083?style=flat-square"></a>
-  <img alt="Version 0.1.0 pre-release" src="https://img.shields.io/badge/version-0.1.0%20pre--release-c98a2b?style=flat-square">
+  <img alt="Version 0.2.0 pre-release" src="https://img.shields.io/badge/version-0.2.0%20pre--release-c98a2b?style=flat-square">
 </p>
 
 sh3-vita runs Silent Hill 3 from the PC version's own data. Unlike [sh2-vita](https://github.com/AngeloGalav/sh2-vita), which is a native port that rebuilds Silent Hill 2 as native code on the Vita's CPU and GPU, this is a static recompilation: a recompiler translates the game's `sh3.exe` (x86) to C, and a Win32 / Direct3D 8 / DirectInput / DirectSound compatibility layer runs it over [vitaGL](https://github.com/Rinnegatamante/vitaGL) on the Vita. It is built on [sh4vita](https://github.com/vallfrr/sh4vita) by vallfrr, the Silent Hill 4 port that came first, and uses [sh3-nx](https://github.com/cutarev/sh3-nx) by cutarev as its rendering reference.
@@ -16,7 +16,7 @@ sh3-vita runs Silent Hill 3 from the PC version's own data. Unlike [sh2-vita](ht
 **sh3-vita contains no game data.** You need your own copy of the 2003 PC game.
 
 > [!WARNING]
-> Version 0.1.0 is a pre-release. All of the game's visual effects are drawn, but performance still has to be improved: depending on the area the game runs between 20 and 30 fps. It has been played on a real PS Vita through the opening and the first areas. See [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md) before trying it.
+> Version 0.2.0 is a pre-release. All of the game's visual effects are drawn, but the heaviest areas still run below 30 fps, down to about 20. It has been played on a real PS Vita through the opening and the first areas. See [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md) before trying it.
 
 ## What it does
 
@@ -28,12 +28,12 @@ On a real PS Vita (December 2026, extended memory budget, `libshacccg.suprx` ins
 - Saving and loading a game
 - All of the game's effects: lens flares and light halos, the flashlight's spotlight, fog and particles, the hospital's screen filter, fades
 - Widescreen on the Vita's 960x544 screen, the map filling the whole screen
-- 30 fps by default, with a smooth pacing that keeps motion steady when a frame runs late; a steady 20 fps in the heaviest spots, or anything between 20 and 30 if you prefer
+- Up to 30 fps, with a steady 20 in the heaviest spots, or anything between 20 and 30 if you prefer; the game keeps its speed in both cases. An unlocked mode goes up to 60 in light scenes
 - An in-game options menu for the Vita (Options → Configuration, pages switchable with L / R): Frame Rate, Rendering Resolution, Textures, Fog and Backgrounds, all saved between sessions (see [Options](#options))
 
 ## Known issues
 
-- Performance is the main work ahead: depending on the area the game runs between 20 and 30 fps.
+- The heaviest areas run between 20 and 30 fps, and Heather's movement can still jitter a little there.
 - A light behind a wall may keep its lens flare (the game's flare visibility test is skipped).
 
 More detail, and what has not been tested yet: [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md).
@@ -150,10 +150,10 @@ hitch. **Unlocked 30** runs anywhere from 30 down to 20 fps: single frames last 
 
 ## Status
 
-Version 0.1.0, played on a real PS Vita (December 2026) through the opening and the first areas:
+Version 0.2.0, played on a real PS Vita (December 2026) through the opening and the first areas:
 
 - **Working on the console:** boot, credits and content warning, the opening movie (30 fps from MP4), the title menu, New Game, the first areas, saving and loading, the Vita controls, music, cutscene audio and sound effects, widescreen, the options menu, and all of the game's visual effects.
-- **Performance:** 30 fps in lighter areas, 20 fps in the heaviest ones (35–47 ms of game code per frame). Making the game faster is the next priority.
+- **Performance:** 30 fps in most of the places played, between 20 and 30 in the heaviest ones. Higher rendering resolutions cost GPU time.
 - **Not confirmed yet:** the other movies and the endings, anything past the first areas, long sessions, and the video memory cost of the bigger texture and rendering sizes.
 
 It needs the extended memory budget (set in the package) and `libshacccg.suprx`. Open problems: [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md).

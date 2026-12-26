@@ -1,13 +1,14 @@
 # Known issues
 
-State of the PS Vita build as of 8 December 2026 (version 0.1.0). "Console" means
+State of the PS Vita build as of 26 December 2026 (version 0.2.0). "Console" means
 seen on a real PS Vita; "PC" means the Linux test build only.
 
 ## Open
 
 | Issue | Where | Notes |
 |---|---|---|
-| Performance: 20 to 30 fps depending on the area | Console | 30 fps holds in lighter areas; heavier ones need ~35–47 ms of game code per frame and run at 20 fps. Loading spots drop briefly. This is the next priority. With Options → Frame Rate → 30 Smooth (default) a late frame is a short hitch and heavy rooms may run slightly slower than real time; 30 Exact keeps real time but motion jolts back and forth under 30 fps. |
+| Performance: 20 to 30 fps depending on the area | Console | Mostly 30 fps in the places played; the heaviest ones do not reach it. Options → Frame Rate decides what happens there: Locked 30/20 (default) holds a steady 20, Unlocked 30 runs anywhere from 30 to 20. The game keeps its speed down to 20 fps; below that it slows down, as the original does. High rendering resolutions make drops more likely. Loading spots drop briefly. |
+| Some jitter below 30 fps | Console | Heather's movement can still look uneven between 20 and 30 fps, even after the pacing and animation fixes in 0.2.0. Locked 30/20 or a lower Rendering Resolution may help. Being worked on. |
 | Lens flares not hidden by walls | Console | The port skips the game's flare visibility test (as the game's own `lensflare_ztest` setting does), so a light behind an obstacle may keep its flare. `SH3_LENSFORCE=0` in env.txt restores the test. |
 | Movies at about 20 fps from the original `.000` files | Console | The game copies every frame into its 512x512 movie texture and the port re-uploads it each frame. Convert the movies to MP4 (README, Install): the hardware decoder plays them at 30 fps. |
 | MP4 movies: fades drawn under the video | Console | Fades and overlays the game draws over a movie end up under the MP4 video. The MP4 player keeps 32 MB of video memory aside. |
@@ -36,6 +37,13 @@ seen on a real PS Vita; "PC" means the Linux test build only.
 
 - Fades no longer slide or tear, the inventory's status picture is drawn, the pause screen shows the frozen scene at the right size.
 - Options → Configuration: Rendering Resolution, Backgrounds and Frame Rate rows; the Frame Rate pacing switches between two and three refreshes per frame as designed.
+
+## Confirmed on the console (22-26 December 2026, 0.2.0)
+
+- Performance is much better than in 0.1.0: mostly 30 fps in the places played.
+- The game keeps its speed during frame rate drops.
+- Going from 960x544 back to 720x408 no longer leaves the game slow until a restart.
+- Fades between menus and the game are no longer pixelated above 720x408.
 
 ## Things to know
 
